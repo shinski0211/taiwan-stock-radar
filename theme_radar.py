@@ -2,6 +2,7 @@
 import pandas as pd
 import streamlit as st
 from market_history import history
+from rotation_visual import render_rotation
 
 THEMES = {
     '低軌衛星': ['3491','2313','2367','6285'],
@@ -60,6 +61,7 @@ def render(choices):
     if result.empty:
         st.warning('有效歷史資料不足'); return
     result=result.sort_values(['初步升溫','成交金額代理量比'],ascending=False)
+    render_rotation(data, THEMES)
     st.dataframe(result.round(2),hide_index=True)
     st.caption('升溫門檻：5日平均成交金額代理值達前20日均值1.5倍、5日相對大盤為正、至少60%成員上漲、有效覆蓋率75%且至少3檔。未經回測。')
     st.download_button('下載題材排行',result.to_csv(index=False).encode('utf-8-sig'),'theme_radar.csv','text/csv')
