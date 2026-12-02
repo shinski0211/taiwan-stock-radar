@@ -10,9 +10,9 @@ from combined import vcp_events, confluence
 from broker_profile import profiles, profile_signals
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
-st.set_page_config(page_title='台股主力籌碼雷達',layout='wide')
+st.set_page_config(page_title='台股主力籌碼雷達',layout='wide',initial_sidebar_state='collapsed',page_icon='📈')
 st.title('台股主力籌碼雷達')
-st.caption('V0.11｜公開資料與自備歷史資料｜非即時交易訊號')
+st.caption('V0.12 mobile preview｜公開資料與自備歷史資料｜非即時交易訊號')
 @st.cache_data(ttl=300)
 def get(url):
  r=requests.get(url,timeout=40); r.raise_for_status(); return pd.DataFrame(r.json())
@@ -36,6 +36,15 @@ st.markdown("""<style>
 [data-testid="stMetric"] {border:1px solid #8793a333; border-radius:12px; padding:15px;}
 .stTabs [data-baseweb="tab-list"] {gap:12px; overflow-x:auto;}
 .stTabs [data-baseweb="tab"] {padding:12px 8px;}
+@media (max-width: 600px) {
+.block-container {padding: 1rem .75rem 2rem;}
+.stTabs [data-baseweb="tab-list"] {gap: 4px; overflow-x: auto;}
+.stTabs [data-baseweb="tab"] {white-space: nowrap; min-height: 44px;}
+[data-testid="stHorizontalBlock"] {flex-wrap: wrap;}
+[data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {min-width: min(100%, 145px); flex: 1 1 145px;}
+[data-testid="stMetric"] {padding: 8px;}
+.stButton button, .stDownloadButton button {min-height: 44px;}
+}
 </style>""",unsafe_allow_html=True)
 @st.cache_data(ttl=3600)
 def stock_choices():
@@ -52,6 +61,8 @@ def stock_choices():
  return options
 choices=stock_choices()
 st.caption('市場總覽 · 籌碼追蹤 · 策略驗證')
+with st.expander('iPhone 安裝方式'):
+ st.write('部署後以 Safari 開啟網站，點分享 → 加入主畫面。此版本為手機友善網站，尚未提供離線功能或推播。')
 if not choices: st.warning('市場名單暫時無法下載')
 stock=st.selectbox('個股快速瀏覽（可直接選股票名稱）',list(choices) or ['2313','2383'],format_func=lambda k:f'{choices.get(k, {"2313":"華通","2383":"台光電"}.get(k,k))} · {k}',index=None,placeholder='選擇公司，不必輸入代號')
 stock=stock or ''
