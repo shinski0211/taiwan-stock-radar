@@ -4,6 +4,7 @@ import requests
 import io
 import numpy as np
 from market_history import history
+from theme_radar import render as render_theme_radar
 from backtest import run, chips
 from combined import vcp_events, confluence
 from broker_profile import profiles, profile_signals
@@ -58,7 +59,9 @@ stock=stock or ''
 if st.sidebar.button('立即重新抓取'): st.cache_data.clear(); st.rerun()
 @st.fragment(run_every='5m')
 def dashboard():
- a,b,c,d,e,profile_tab,supply=st.tabs(['每日行情與法人','集保大戶','VCP 全市場','券商分點','籌碼回測','主力屬性','供應鏈總整理'])
+ a,b,c,d,e,profile_tab,supply,theme_tab=st.tabs(['每日行情與法人','集保大戶','VCP 全市場','券商分點','籌碼回測','主力屬性','供應鏈總整理','題材資金輪動'])
+ with theme_tab:
+  render_theme_radar(choices)
  with supply:
   st.subheader('雲端大廠產品供應鏈')
   st.caption('媒體報導，非原廠確認；AWS客戶關係不等於特定Trainium世代供貨。')
