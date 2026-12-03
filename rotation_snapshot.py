@@ -18,8 +18,8 @@ def build(data, as_of, themes=None):
     d["date"] = pd.to_datetime(d["date"]).dt.normalize()
     end = pd.Timestamp(as_of)
     d = d.loc[d["date"] <= end]
-    days = pd.DatetimeIndex(d.loc[d.stock == "TSE", "date"].unique()).sort_values()[-40:]
-    if len(days) < 40 or days[-1] != end:
+    days = pd.DatetimeIndex(d.loc[d.stock == "TSE", "date"].unique()).sort_values()[-49:]
+    if len(days) < 49 or days[-1] != end:
         raise ValueError(f"交易日 {as_of} 尚無完整大盤日線；保留上一版")
     d = d.loc[d.date.isin(days) & d.stock.ne("TSE")]
     codes = sorted(set().union(*map(set, themes.values())))

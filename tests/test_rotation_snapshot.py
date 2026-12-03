@@ -5,7 +5,7 @@ import pandas as pd
 from rotation_snapshot import build
 
 THEMES = {"低軌衛星": ["0011", "0012", "0013"], "光通訊": ["0021", "0022", "0013"]}
-DAYS = pd.bdate_range("2026-09-01", periods=45)
+DAYS = pd.bdate_range("2026-09-01", periods=55)
 CODES = ["TSE", "0011", "0012", "0013", "0021", "0022"]
 
 def history():
@@ -20,7 +20,7 @@ class SnapshotTest(unittest.TestCase):
         data = history()
         result = build(data, cutoff, THEMES)
         self.assertEqual(result["as_of"], cutoff.isoformat())
-        self.assertEqual(len(result["frames"]), 16)
+        self.assertEqual(len(result["frames"]), 25)
         self.assertLess(result["frames"][0]["themes"][0]["share"], result["frames"][-1]["themes"][0]["share"])
         self.assertGreater(result["frames"][-1]["themes"][0]["delta"], 0)
         self.assertLess(result["frames"][-1]["themes"][1]["delta"], 0)
