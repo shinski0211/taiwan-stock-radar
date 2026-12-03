@@ -43,6 +43,7 @@ def calculate(data, themes):
 def render(choices):
     st.subheader('題材資金輪動雷達｜試驗版')
     st.caption('人工觀察名單，非完整供應鏈或全市場題材。還原收盤價 × 成交股數為成交金額代理值，並非實際成交額或淨流入。')
+    _daily_bubbles()
     if st.button('更新題材行情',key='theme_refresh'):
         symbols=[]
         for code in sorted(set(sum(THEMES.values(),[]))):
@@ -65,3 +66,17 @@ def render(choices):
     st.dataframe(result.round(2),hide_index=True)
     st.caption('升溫門檻：5日平均成交金額代理值達前20日均值1.5倍、5日相對大盤為正、至少60%成員上漲、有效覆蓋率75%且至少3檔。未經回測。')
     st.download_button('下載題材排行',result.to_csv(index=False).encode('utf-8-sig'),'theme_radar.csv','text/csv')
+
+def _daily_bubbles():
+    from rotation_snapshot import SNAPSHOT_URL
+    from rotation_bubbles import load_snapshot, render
+    try:
+        snapshot = load_snapshot(SNAPSHOT_URL)
+    except (ValueError, OSError):
+        st.caption("暫時無法讀取盤後快照；可改用下方手動查詢。")
+        return
+    if snapshot is None:
+        st.caption("泡泡圖等待首次盤後更新，尚無資料。")
+        return
+    st.caption(f"最近成功更新的交易日：{snapshot['as_of']}（台灣時間）")
+    render(snapshot)

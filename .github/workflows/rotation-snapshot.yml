@@ -1,0 +1,62 @@
+name: 台股盤後熱度快照
+on:
+  pull_request:
+    paths: ['rotation_*', 'theme_radar.py', 'market_history.py', 'requirements.txt', 'tests/**', '.github/workflows/rotation-snapshot.yml']
+  schedule:
+    - cron: '30 8 * * 1-5'  # 16:30 in Taipei
+    - cron: '15 10 * * 1-5' # Retry if the daily bars were delayed
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -v
+      - run: node tests/rotation_bubbles_test.cjs
+  publish:
+    needs: verify
+    if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-radar-data
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Build snapshot without replacing the previous data on a failure
+        run: python rotation_snapshot.py --output "$RUNNER_TEMP/rotation-latest.json"
+      - name: Publish data-only branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          target="$RUNNER_TEMP/radar-data"
+          git worktree add --detach "$target"
+          if git ls-remote --exit-code --heads origin refs/heads/radar-data >/dev/null; then
+            git fetch --no-tags origin refs/heads/radar-data
+            git -C "$target" checkout --detach FETCH_HEAD
+          else
+            status=$?
+            if [ "$status" -ne 2 ]; then exit "$status"; fi
+            git -C "$target" switch --orphan radar-data
+          fi
+          cp "$RUNNER_TEMP/rotation-latest.json" "$target/rotation-latest.json"
+          git -C "$target" add -- rotation-latest.json
+          if git -C "$target" diff --cached --quiet; then exit 0; fi
+          git -C "$target" -c user.name=github-actions -c user.email=41898282+github-actions\[bot\]@users.noreply.github.com commit -m "Update post-close radar snapshot"
+          git -C "$target" push origin HEAD:refs/heads/radar-data
