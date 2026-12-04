@@ -5,6 +5,7 @@ import io
 import numpy as np
 from market_history import history
 from theme_radar import render as render_theme_radar
+from float_panel import render as render_float_panel
 from backtest import run, chips
 from combined import vcp_events, confluence
 from broker_profile import profiles, profile_signals
@@ -165,11 +166,17 @@ def dashboard():
    if sub.empty: st.info('此代號無上市法人資料')
   except Exception as e: st.warning(f'法人資料取得失敗：{e}')
  with b:
-  try:
-   r=tdcc(); sub=r[r['證券代號'].astype(str)==stock]; st.dataframe(sub,hide_index=True)
-   for n in [12,15]:
-    vals=pd.to_numeric(sub.loc[pd.to_numeric(sub['持股分級'],errors='coerce').between(n,15),'占集保庫存數比例%'],errors='coerce'); st.metric('400張級距以上' if n==12 else '1000張以上級距',f'{vals.sum():.2f}%' if len(vals) else '無資料')
-  except Exception as e: st.warning(f'集保資料無法解析：{e}')
+  sub=pd.DataFrame()
+  if stock:
+   try:
+    r=tdcc(); sub=r.loc[r['證券代號'].astype(str).str.strip()==stock]
+   except (KeyError, ValueError, OSError):
+    st.caption('集保資料暫時無法讀取。')
+  render_float_panel(stock, sub, get, institutional)
+  if not sub.empty:
+   st.dataframe(sub,hide_index=True)
+   vals=pd.to_numeric(sub.loc[pd.to_numeric(sub['持股分級'],errors='coerce').eq(15),'占集保庫存數比例%'],errors='coerce')
+   st.metric('1000 張以上級距',f'{vals.sum():.2f}%' if vals.notna().any() else '無資料')
   st.caption('歷史變化需另存每週快照。')
  with c:
   with st.expander('VCP 三年回測｜初步結果',expanded=True):
