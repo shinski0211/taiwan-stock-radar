@@ -1,7 +1,7 @@
 name: 台股盤後熱度快照
 on:
   pull_request:
-    paths: ['rotation_*', 'theme_radar.py', 'market_history.py', 'requirements.txt', 'tests/**', '.github/workflows/rotation-snapshot.yml']
+    paths: ['rotation_*', 'official_turnover.py', 'theme_radar.py', 'market_history.py', 'requirements.txt', 'tests/**', '.github/workflows/rotation-snapshot.yml']
   schedule:
     - cron: '30 8 * * 1-5'  # 16:30 in Taipei
     - cron: '15 10 * * 1-5' # Retry if the daily bars were delayed
@@ -55,6 +55,15 @@ jobs:
             if [ "$status" -ne 2 ]; then exit "$status"; fi
             git -C "$target" switch --orphan radar-data
           fi
+          python - "$RUNNER_TEMP/rotation-latest.json" "$target/rotation-latest.json" <<'PYCODE'
+          import json
+          from pathlib import Path
+          import sys
+          new, old = map(Path, sys.argv[1:])
+          current = json.loads(new.read_text())
+          if old.exists() and json.loads(old.read_text())["as_of"] > current["as_of"]:
+              sys.exit("Refusing to replace a newer snapshot")
+          PYCODE
           cp "$RUNNER_TEMP/rotation-latest.json" "$target/rotation-latest.json"
           git -C "$target" add -- rotation-latest.json
           if git -C "$target" diff --cached --quiet; then exit 0; fi

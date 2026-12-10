@@ -5,6 +5,7 @@ from pathlib import Path
 import requests
 import streamlit as st
 import streamlit.components.v1 as components
+from official_turnover import SOURCE
 
 @st.cache_data(ttl=300)
 def load_snapshot(url):
@@ -14,7 +15,7 @@ def load_snapshot(url):
     response.raise_for_status()
     data = response.json()
     frames = data.get("frames")
-    if data.get("schema") != 1 or not frames or frames[-1]["date"] != data.get("as_of"):
+    if data.get("schema") != 1 or data.get("source") != SOURCE or not frames or frames[-1]["date"] != data.get("as_of"):
         raise ValueError("更新檔格式錯誤")
     return data
 

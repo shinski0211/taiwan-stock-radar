@@ -10,7 +10,7 @@ CODES = ["TSE", "0011", "0012", "0013", "0021", "0022"]
 
 def history():
     return pd.DataFrame([
-        {"date": day, "stock": code, "close": 100, "volume": 600 if i >= 36 and code in ["0011", "0012"] else 100}
+        {"date": day, "stock": code, "turnover_twd": 600 if i >= 36 and code in ["0011", "0012"] else 100}
         for i, day in enumerate(DAYS) for code in CODES
     ])
 
@@ -27,7 +27,7 @@ class SnapshotTest(unittest.TestCase):
         for frame in result["frames"]:
             self.assertAlmostEqual(sum(t["share"] for t in frame["themes"]), 100, places=3)
         changed = data.copy()
-        changed.loc[changed.date > pd.Timestamp(cutoff), "close"] = 9999
+        changed.loc[changed.date > pd.Timestamp(cutoff), "turnover_twd"] = 9999
         self.assertEqual(result, build(changed, cutoff, THEMES))
 
     def test_missing_day_preserves_previous_version(self):
