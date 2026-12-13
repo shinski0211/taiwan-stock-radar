@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 st.set_page_config(page_title='台股主力籌碼雷達',layout='wide')
 st.title('台股主力籌碼雷達')
-st.caption('V0.13｜公開資料與自備歷史資料｜非即時交易訊號')
+st.caption('V0.13.1｜公開資料與自備歷史資料｜非即時交易訊號')
 @st.cache_data(ttl=300)
 def get(url):
  r=requests.get(url,timeout=40); r.raise_for_status(); return pd.DataFrame(r.json())
@@ -224,12 +224,14 @@ def dashboard():
    if st.session_state.get('radar_symbol'):
     try:
      symbol=st.session_state['radar_symbol']
-     h,failed=history([symbol+st.session_state.get('radar_suffix','.TW')],365)
+     with st.spinner('下載歷史行情中…'):
+      h,failed=history([symbol+st.session_state.get('radar_suffix','.TW')],365,min_rows=30)
      st.subheader(symbol+' 歷史行情')
      if not h.empty:
       h=h.sort_values('date').set_index('date')
+      st.caption(f"近一年共 {len(h)} 個交易日（{h.index.min().date()}～{h.index.max().date()}），還原權息收盤價")
       st.line_chart(h[['close']]); st.bar_chart(h[['volume']])
-     else: st.warning('歷史行情無資料')
+     else: st.warning('歷史行情無資料（下載失敗或上市未滿 30 個交易日）：'+('、'.join(failed) if failed else symbol))
     except Exception as err: st.warning(str(err))
   st.subheader('上市市場總覽')
   market=load('https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL')

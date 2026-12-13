@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 @st.cache_data(ttl=86400)
-def history(symbols, days=550):
+def history(symbols, days=550, min_rows=251):
     frames=[]
     failures=[]
     end=datetime.now(ZoneInfo('Asia/Taipei')).date()+timedelta(days=1)
@@ -20,7 +20,7 @@ def history(symbols, days=550):
             try:
                 g=data[ticker].copy() if isinstance(data.columns,pd.MultiIndex) else data.copy()
                 g=g.dropna(subset=['Close','High','Low'])
-                if len(g)<251:
+                if len(g)<min_rows:
                     failures.append(ticker)
                     continue
                 g=g.rename(columns=str.lower).reset_index()
