@@ -7,11 +7,16 @@ from market_history import history
 from backtest import run, chips
 from combined import vcp_events, confluence
 from broker_profile import profiles, profile_signals
+from sector_flow import collect_sector_views
+try:
+ import altair as alt
+except Exception:
+ alt=None
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 st.set_page_config(page_title='台股主力籌碼雷達',layout='wide')
 st.title('台股主力籌碼雷達')
-st.caption('V0.11｜公開資料與自備歷史資料｜非即時交易訊號')
+st.caption('V0.13｜公開資料與自備歷史資料｜非即時交易訊號')
 @st.cache_data(ttl=300)
 def get(url):
  r=requests.get(url,timeout=40); r.raise_for_status(); return pd.DataFrame(r.json())
@@ -31,10 +36,28 @@ def load(url):
 def csv(label):
  f=st.file_uploader(label,type='csv'); return pd.read_csv(f,dtype={'stock':str,'broker':str}) if f else None
 st.markdown("""<style>
-.block-container {max-width: 1440px; padding-top: 2rem;}
-[data-testid="stMetric"] {border:1px solid #8793a333; border-radius:12px; padding:15px;}
-.stTabs [data-baseweb="tab-list"] {gap:12px; overflow-x:auto;}
-.stTabs [data-baseweb="tab"] {padding:12px 8px;}
+.stApp {background: radial-gradient(1200px 600px at 20% -10%, #16263f 0%, #0b1220 55%);}
+.block-container {max-width: 1440px; padding-top: 2rem; padding-bottom: 3rem;}
+h1 {letter-spacing: .02em;}
+h2, h3 {color: #dbe7f5;}
+[data-testid="stCaptionContainer"] {color: #93a5bb;}
+[data-testid="stMetric"] {background: #121c2e; border:1px solid #24344d; border-radius:14px; padding:15px 16px; box-shadow: 0 6px 18px rgba(0,0,0,.25);}
+[data-testid="stMetricLabel"] {color: #93a5bb;}
+[data-testid="stMetricValue"] {color: #f2f7fc; font-size: 1.55rem;}
+.stTabs [data-baseweb="tab-list"] {gap:6px; overflow-x:auto; border-bottom:1px solid #24344d; scrollbar-width: thin;}
+.stTabs [data-baseweb="tab"] {padding:12px 14px; color:#a9bccd; white-space:nowrap; border-radius:10px 10px 0 0;}
+.stTabs [aria-selected="true"] {color:#ffffff; background:#16263f; box-shadow: inset 0 -3px 0 #e5484d;}
+[data-testid="stDataFrame"] {border:1px solid #24344d; border-radius:12px; overflow:hidden;}
+[data-testid="stExpander"] {border:1px solid #24344d; border-radius:12px; background:#0f1929;}
+.stSelectbox label, .stRadio label, .stTextInput label, .stNumberInput label, .stCheckbox label {color:#c4d3e4;}
+.stButton button {border-radius:10px; border:1px solid #2c425f; background:#16263f; color:#e6edf3;}
+.stButton button:hover {border-color:#e5484d; color:#ffffff;}
+@media (max-width: 720px) {
+ .block-container {padding-top: 1rem; padding-left: .8rem; padding-right: .8rem;}
+ [data-testid="stMetric"] {padding:10px 12px;}
+ [data-testid="stMetricValue"] {font-size: 1.2rem;}
+ .stTabs [data-baseweb="tab"] {padding:10px 10px;}
+}
 </style>""",unsafe_allow_html=True)
 @st.cache_data(ttl=3600)
 def stock_choices():
@@ -56,9 +79,87 @@ stock=st.selectbox('個股快速瀏覽（可直接選股票名稱）',list(choic
 stock=stock or ''
 
 if st.sidebar.button('立即重新抓取'): st.cache_data.clear(); st.rerun()
+@st.cache_data(ttl=3600,show_spinner=False)
+def sector_flow_cached():
+ return collect_sector_views(20)
+def render_sector_radar():
+ st.subheader('板塊資金雷達｜三大法人資金流向')
+ st.caption('橫軸：近5日三大法人淨買超估算金額（億元，右＝流入）｜縱軸：力道變化＝近5日－前5日（億元，上＝轉強）｜泡泡大小：近20日資金規模｜紅＝流入、綠＝流出')
+ try:
+  with st.spinner('抓取近20個交易日上市／上櫃三大法人資料，首次載入較久，請稍候…'):
+   views,meta=sector_flow_cached()
+ except Exception as err:
+  st.warning(f'板塊資金資料取得失敗，其他分頁不受影響：{err}'); return
+ for warning in meta.get('warnings',[]): st.warning(warning)
+ mode=st.radio('分類方式',['主題子板塊','官方產業'],horizontal=True,key='sector_classification')
+ sector,stocks=views['theme' if mode=='主題子板塊' else 'industry']
+ if sector.empty:
+  st.info('目前無足夠資料繪製板塊泡泡圖，請稍後重新抓取。'); return
+ markets='＋'.join(meta.get('markets',[])) or '無'
+ st.caption(f"資料期間：{meta.get('date_start')} ～ {meta.get('date_end')}（實際取得 {meta.get('trading_days')} 個交易日）｜市場：{markets}｜板塊數：{len(sector)}｜來源：證交所 T86、櫃買中心三大法人買賣明細、官方產業別分類")
+ if mode=='主題子板塊':
+  st.caption(f"主題分類為人工整理，每檔只歸一個主要主題，未對照個股歸官方產業（部分拆分產業標示未分類）。覆蓋率：已對照 {meta.get('theme_mapped_stocks',0)}／{meta.get('total_stocks',0)} 檔（{meta.get('theme_stock_coverage_pct',0):.1f}%），占近20日絕對流量 {meta.get('theme_flow_coverage_pct',0):.1f}%。")
+ st.caption('金額為估算值：三大法人買賣超股數 × 最新收盤價（非逐日成交價）；僅納入4碼普通股。')
+ top_in=sector.iloc[0]; top_out=sector.iloc[-1]
+ for col,label,value,delta in zip(st.columns(4),
+   ['最大流入板塊（近5日）','最大流出板塊（近5日）','流入板塊數','流出板塊數'],
+   [f"{top_in['sector']}",f"{top_out['sector']}",int((sector.net_5d>0).sum()),int((sector.net_5d<0).sum())],
+   [f"{top_in.net_5d:+.1f} 億元",f"{top_out.net_5d:+.1f} 億元",None,None]):
+  col.metric(label,value,delta)
+ plot=sector.copy()
+ plot['label']=plot.sector.where(plot.size_20d>=plot.size_20d.nlargest(min(12,len(plot))).min(),'')
+ if alt is not None:
+  x_min,x_max=float(plot.net_5d.min()),float(plot.net_5d.max())
+  y_min,y_max=float(plot.momentum.min()),float(plot.momentum.max())
+  pad_x=max((x_max-x_min)*0.08,1); pad_y=max((y_max-y_min)*0.08,1)
+  quad=pd.DataFrame([
+   {'net_5d':x_max,'momentum':y_max,'text':'流入加速'},
+   {'net_5d':x_max,'momentum':y_min,'text':'流入放緩'},
+   {'net_5d':x_min,'momentum':y_max,'text':'流出放緩'},
+   {'net_5d':x_min,'momentum':y_min,'text':'流出加速'}])
+  base=alt.Chart(plot).encode(
+   x=alt.X('net_5d:Q',title='近5日法人淨買超估算金額（億元）',scale=alt.Scale(type='symlog',constant=10,domain=[x_min-pad_x,x_max+pad_x])),
+   y=alt.Y('momentum:Q',title='力道變化：近5日－前5日（億元）',scale=alt.Scale(type='symlog',constant=10,domain=[y_min-pad_y,y_max+pad_y])))
+  zero_x=alt.Chart(pd.DataFrame({'v':[0]})).mark_rule(color='#5b718c',strokeDash=[4,4]).encode(x='v:Q')
+  zero_y=alt.Chart(pd.DataFrame({'v':[0]})).mark_rule(color='#5b718c',strokeDash=[4,4]).encode(y='v:Q')
+  bubbles=base.mark_circle(opacity=.72,stroke='#e6edf3',strokeWidth=.6).encode(
+   size=alt.Size('size_20d:Q',title='近20日資金規模（億元）',scale=alt.Scale(range=[90,2600])),
+   color=alt.Color('direction:N',title='方向',scale=alt.Scale(domain=['流入','流出','平衡'],range=['#e5484d','#30a46c','#8b9bb4'])),
+   tooltip=[alt.Tooltip('sector:N',title='板塊'),alt.Tooltip('quadrant:N',title='狀態'),
+    alt.Tooltip('net_5d:Q',title='近5日（億元）',format='+.1f'),
+    alt.Tooltip('prev_5d:Q',title='前5日（億元）',format='+.1f'),
+    alt.Tooltip('momentum:Q',title='力道變化（億元）',format='+.1f'),
+    alt.Tooltip('net_20d:Q',title='近20日淨額（億元）',format='+.1f'),
+    alt.Tooltip('size_20d:Q',title='近20日資金規模（億元）',format=',.1f'),
+    alt.Tooltip('stock_count:Q',title='成份股數')])
+  labels=base.mark_text(dy=-14,color='#e6edf3',fontSize=12).encode(text='label:N')
+  quad_labels=alt.Chart(quad).mark_text(color='#7e93ad',fontSize=14,fontWeight='bold').encode(
+   x=alt.X('net_5d:Q',scale=alt.Scale(type='symlog',constant=10,domain=[x_min-pad_x,x_max+pad_x])),
+   y=alt.Y('momentum:Q',scale=alt.Scale(type='symlog',constant=10,domain=[y_min-pad_y,y_max+pad_y])),text='text:N')
+  chart=(zero_x+zero_y+bubbles+labels+quad_labels).properties(height=560).configure_view(stroke=None).configure_axis(gridColor='#1d2c42',labelColor='#a9bccd',titleColor='#c4d3e4',domainColor='#2c425f').configure_legend(labelColor='#c4d3e4',titleColor='#c4d3e4')
+  st.altair_chart(chart,use_container_width=True)
+ else:
+  st.scatter_chart(plot,x='net_5d',y='momentum',size='size_20d',color='direction')
+ st.caption('象限判讀：右上＝流入加速、右下＝流入放緩、左上＝流出放緩、左下＝流出加速。泡泡標籤僅顯示資金規模最大的板塊，滑鼠停留可看全部數值。座標軸採 symlog 壓縮尺度，避免單一極端板塊擠壓其他泡泡；判讀金額請以軸標與 tooltip 為準。')
+ summary=sector[['sector','quadrant','net_5d','prev_5d','momentum','net_20d','size_20d','stock_count']].copy()
+ summary.columns=['板塊','狀態','近5日（億元）','前5日（億元）','力道變化（億元）','近20日淨額（億元）','近20日資金規模（億元）','成份股數']
+ st.dataframe(summary.round(2),hide_index=True,use_container_width=True)
+ options=list(sector.sector)
+ chosen=st.selectbox('查看板塊成份股（依近5日法人淨買超估算金額排序）',options,index=0,key='sector_detail_'+mode)
+ detail=stocks[stocks.sector==chosen].copy()
+ if detail.empty:
+  st.info('此板塊無成份股資料')
+ else:
+  detail=detail[['code','name','market','industry','net_5d','net_20d','close']]
+  detail.columns=['代號','公司','市場','官方產業','近5日（億元）','近20日（億元）','最新收盤價']
+  st.dataframe(detail.round({'近5日（億元）':2,'近20日（億元）':2}),hide_index=True,use_container_width=True)
+ if meta.get('unmapped_stocks') or meta.get('missing_price_stocks'):
+  st.caption(f"未納入：無產業分類 {meta.get('unmapped_stocks',0)} 檔、無最新收盤價 {meta.get('missing_price_stocks',0)} 檔。")
 @st.fragment(run_every='5m')
 def dashboard():
- a,b,c,d,e,profile_tab,supply=st.tabs(['每日行情與法人','集保大戶','VCP 全市場','券商分點','籌碼回測','主力屬性','供應鏈總整理'])
+ sector_tab,a,b,c,d,e,profile_tab,supply=st.tabs(['板塊資金雷達','每日行情與法人','集保大戶','VCP 全市場','券商分點','籌碼回測','主力屬性','供應鏈總整理'])
+ with sector_tab:
+  render_sector_radar()
  with supply:
   st.subheader('雲端大廠產品供應鏈')
   st.caption('媒體報導，非原廠確認；AWS客戶關係不等於特定Trainium世代供貨。')
@@ -149,13 +250,13 @@ def dashboard():
   try:
    df,day=institutional(); st.caption('資料日期：'+day); sub=df[df.iloc[:,0].astype(str).str.strip()==stock_selected]; st.dataframe(sub,hide_index=True)
    if sub.empty: st.info('此代號無上市法人資料')
-  except Exception as e: st.warning(f'法人資料取得失敗：{e}')
+  except Exception as err: st.warning(f'法人資料取得失敗：{err}')
  with b:
   try:
    r=tdcc(); sub=r[r['證券代號'].astype(str)==stock]; st.dataframe(sub,hide_index=True)
    for n in [12,15]:
     vals=pd.to_numeric(sub.loc[pd.to_numeric(sub['持股分級'],errors='coerce').between(n,15),'占集保庫存數比例%'],errors='coerce'); st.metric('400張級距以上' if n==12 else '1000張以上級距',f'{vals.sum():.2f}%' if len(vals) else '無資料')
-  except Exception as e: st.warning(f'集保資料無法解析：{e}')
+  except Exception as err: st.warning(f'集保資料無法解析：{err}')
   st.caption('歷史變化需另存每週快照。')
  with c:
   with st.expander('VCP 三年回測｜初步結果',expanded=True):
@@ -185,7 +286,7 @@ def dashboard():
     with st.spinner('下載歷史行情，請保持頁面開啟'):
      data,failed=history(symbols,550 if years.startswith('約一年') else 2250)
     st.session_state['history_data']=data; st.session_state['history_status']=(len(symbols),failed)
-   except Exception as e: st.error(f'自動下載失敗：{e}')
+   except Exception as err: st.error(f'自動下載失敗：{err}')
   if f is None and 'history_data' in st.session_state:
    f=st.session_state['history_data']; total,failed=st.session_state['history_status']; st.caption(f'成功 {total-len(failed)} / {total} 個代號（含指數）')
    if failed: st.warning('缺漏代號：'+', '.join(failed))
@@ -193,13 +294,13 @@ def dashboard():
   if f is not None:
    st.download_button('下載還原權息日線 CSV',f.to_csv(index=False).encode('utf-8-sig'),'adjusted_daily.csv','text/csv')
    try: st.dataframe(scan(f,int(seg),rs),hide_index=True)
-   except Exception as e: st.error(str(e))
+   except Exception as err: st.error(str(err))
  with d:
   st.write('上傳授權分點資料 CSV：date,stock,broker,buy_qty,sell_qty,buy_price,sell_price（股數與元）。')
   f=csv('分點歷史資料'); broker=st.text_input('分點名稱','凱基-城中'); fee=st.number_input('估算單邊手續費率 %',0.,1.,0.1425,format='%.4f'); tax=st.number_input('賣出稅率 %',0.,1.,0.3)
   if f is not None:
    try: st.dataframe(branch(f,broker,fee/100,tax/100),hide_index=True)
-   except Exception as e: st.error(str(e))
+   except Exception as err: st.error(str(err))
   st.caption('以可觀察期間加權成本推估；未知期初庫存、跨分點、當日成交順序都可能造成誤差。')
  with profile_tab:
   st.subheader('主力行為與公司關聯候選')
