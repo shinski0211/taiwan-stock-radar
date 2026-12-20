@@ -1,7 +1,7 @@
 name: 台股盤後熱度快照
 on:
   pull_request:
-    paths: ['rotation_*', 'official_turnover.py', 'theme_radar.py', 'market_history.py', 'requirements.txt', 'tests/**', '.github/workflows/rotation-snapshot.yml']
+    paths: ['app.py', 'sector_flow.py', 'float_panel.py', 'rotation_*', 'official_turnover.py', 'theme_radar.py', 'market_history.py', 'requirements.txt', 'tests/**', '.github/workflows/rotation-snapshot.yml']
   schedule:
     - cron: '30 8 * * 1-5'  # 16:30 in Taipei
     - cron: '15 10 * * 1-5' # Retry if the daily bars were delayed
