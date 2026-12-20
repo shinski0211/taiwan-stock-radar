@@ -4,6 +4,8 @@ import requests
 import io
 import numpy as np
 from market_history import history
+from theme_radar import render as render_theme_radar
+from float_panel import render as render_float_panel
 from backtest import run, chips
 from combined import vcp_events, confluence
 from broker_profile import profiles, profile_signals
@@ -14,7 +16,7 @@ except Exception:
  alt=None
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
-st.set_page_config(page_title='台股主力籌碼雷達',layout='wide')
+st.set_page_config(page_title='台股主力籌碼雷達',layout='wide',initial_sidebar_state='collapsed',page_icon='📈')
 st.title('台股主力籌碼雷達')
 st.caption('V0.13.1｜公開資料與自備歷史資料｜非即時交易訊號')
 @st.cache_data(ttl=300)
@@ -57,6 +59,9 @@ h2, h3 {color: #dbe7f5;}
  [data-testid="stMetric"] {padding:10px 12px;}
  [data-testid="stMetricValue"] {font-size: 1.2rem;}
  .stTabs [data-baseweb="tab"] {padding:10px 10px;}
+ .stTabs [data-baseweb="tab"], .stButton button, .stDownloadButton button {min-height: 44px;}
+ [data-testid="stHorizontalBlock"] {flex-wrap: wrap;}
+ [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {min-width: min(100%, 145px); flex: 1 1 145px;}
 }
 </style>""",unsafe_allow_html=True)
 @st.cache_data(ttl=3600)
@@ -74,6 +79,8 @@ def stock_choices():
  return options
 choices=stock_choices()
 st.caption('市場總覽 · 籌碼追蹤 · 策略驗證')
+with st.expander('iPhone 安裝方式'):
+ st.write('部署後以 Safari 開啟網站，點分享 → 加入主畫面。此版本為手機友善網站，尚未提供離線功能或推播。')
 if not choices: st.warning('市場名單暫時無法下載')
 stock=st.selectbox('個股快速瀏覽（可直接選股票名稱）',list(choices) or ['2313','2383'],format_func=lambda k:f'{choices.get(k, {"2313":"華通","2383":"台光電"}.get(k,k))} · {k}',index=None,placeholder='選擇公司，不必輸入代號')
 stock=stock or ''
@@ -157,9 +164,11 @@ def render_sector_radar():
   st.caption(f"未納入：無產業分類 {meta.get('unmapped_stocks',0)} 檔、無最新收盤價 {meta.get('missing_price_stocks',0)} 檔。")
 @st.fragment(run_every='5m')
 def dashboard():
- sector_tab,a,b,c,d,e,profile_tab,supply=st.tabs(['板塊資金雷達','每日行情與法人','集保大戶','VCP 全市場','券商分點','籌碼回測','主力屬性','供應鏈總整理'])
+ sector_tab,a,b,c,d,e,profile_tab,supply,theme_tab=st.tabs(['板塊資金雷達','每日行情與法人','集保大戶','VCP 全市場','券商分點','籌碼回測','主力屬性','供應鏈總整理','題材資金輪動'])
  with sector_tab:
   render_sector_radar()
+ with theme_tab:
+  render_theme_radar(choices)
  with supply:
   st.subheader('雲端大廠產品供應鏈')
   st.caption('媒體報導，非原廠確認；AWS客戶關係不等於特定Trainium世代供貨。')
@@ -254,11 +263,17 @@ def dashboard():
    if sub.empty: st.info('此代號無上市法人資料')
   except Exception as err: st.warning(f'法人資料取得失敗：{err}')
  with b:
-  try:
-   r=tdcc(); sub=r[r['證券代號'].astype(str)==stock]; st.dataframe(sub,hide_index=True)
-   for n in [12,15]:
-    vals=pd.to_numeric(sub.loc[pd.to_numeric(sub['持股分級'],errors='coerce').between(n,15),'占集保庫存數比例%'],errors='coerce'); st.metric('400張級距以上' if n==12 else '1000張以上級距',f'{vals.sum():.2f}%' if len(vals) else '無資料')
-  except Exception as err: st.warning(f'集保資料無法解析：{err}')
+  sub=pd.DataFrame()
+  if stock:
+   try:
+    r=tdcc(); sub=r.loc[r['證券代號'].astype(str).str.strip()==stock]
+   except (KeyError, ValueError, OSError):
+    st.caption('集保資料暫時無法讀取。')
+  render_float_panel(stock, sub, get, institutional)
+  if not sub.empty:
+   st.dataframe(sub,hide_index=True)
+   vals=pd.to_numeric(sub.loc[pd.to_numeric(sub['持股分級'],errors='coerce').eq(15),'占集保庫存數比例%'],errors='coerce')
+   st.metric('1000 張以上級距',f'{vals.sum():.2f}%' if vals.notna().any() else '無資料')
   st.caption('歷史變化需另存每週快照。')
  with c:
   with st.expander('VCP 三年回測｜初步結果',expanded=True):

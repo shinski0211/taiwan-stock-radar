@@ -1,0 +1,33 @@
+name: Daily AI theme discovery
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '30 8 * * 1-5'
+permissions:
+  contents: read
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      OPENAI_MODEL: ${{ vars.OPENAI_MODEL || 'gpt-4.1-mini' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: pip install pandas requests
+      - name: Discover themes
+        run: |
+          if [ -z "$OPENAI_API_KEY" ]; then
+            echo "::error::Configure OPENAI_API_KEY in repository Actions secrets"
+            exit 1
+          fi
+          python theme_agent.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: theme-agent-report
+          path: theme_agent_report.json
+          retention-days: 30
