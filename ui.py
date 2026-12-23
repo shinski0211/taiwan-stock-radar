@@ -21,7 +21,7 @@ CSS = """
 .stApp {background: radial-gradient(1200px 600px at 18% -12%, #173154 0%, #0b1220 52%);}
 .block-container {max-width: 1380px; padding-top: 1.4rem; padding-bottom: 3rem;}
 h1, h2, h3 {letter-spacing: .01em; color: #f2f7fc;}
-[data-testid="stCaptionContainer"] {color: #93a5bb;}
+[data-testid="stCaptionContainer"] {color: #b7c6d6;}
 [data-testid="stMetric"] {background: #121c2e; border:1px solid #24344d; border-radius:16px; padding:14px 16px; box-shadow: 0 8px 22px rgba(0,0,0,.22);}
 [data-testid="stMetricLabel"] {color: #93a5bb;}
 [data-testid="stMetricValue"] {color: #f2f7fc; font-variant-numeric: tabular-nums; font-size: 1.45rem;}
@@ -164,7 +164,7 @@ def bubble_chart(sector: pd.DataFrame, flips: pd.DataFrame | None = None, height
     if flips is not None and not flips.empty and "sector" in flips.columns:
         flip_names = set(flips["sector"])
     plot["flip"] = plot["sector"].apply(lambda name: "翻轉" if name in flip_names else "一般")
-    plot["label"] = plot.sector.where(plot.size_20d >= plot.size_20d.nlargest(min(12, len(plot))).min(), "")
+    plot["label"] = plot.sector.where(plot.size_20d >= plot.size_20d.nlargest(min(8, len(plot))).min(), "")
     if alt is None:
         st.scatter_chart(plot, x="net_5d", y="momentum", size="size_20d", color="direction")
         return
@@ -181,9 +181,10 @@ def bubble_chart(sector: pd.DataFrame, flips: pd.DataFrame | None = None, height
     zero_x = alt.Chart(pd.DataFrame({"v": [0]})).mark_rule(color=ZERO_LINE, strokeDash=[4, 4], strokeWidth=1.4).encode(x="v:Q")
     zero_y = alt.Chart(pd.DataFrame({"v": [0]})).mark_rule(color=ZERO_LINE, strokeDash=[4, 4], strokeWidth=1.4).encode(y="v:Q")
     bubbles = base.mark_circle(opacity=0.74).encode(
-        size=alt.Size("size_20d:Q", title="近20日資金規模（億元）", scale=alt.Scale(range=[90, 2400])),
+        size=alt.Size("size_20d:Q", title="近20日資金規模（億元）", scale=alt.Scale(range=[70, 1400]), legend=alt.Legend(orient="bottom", columns=4)),
         color=alt.Color("direction:N", title="方向",
-                        scale=alt.Scale(domain=["流入", "流出", "平衡"], range=[UP, DOWN, FLAT])),
+                        scale=alt.Scale(domain=["流入", "流出", "平衡"], range=[UP, DOWN, FLAT]),
+                        legend=alt.Legend(orient="bottom")),
         stroke=alt.condition(alt.datum.flip == "翻轉", alt.value("#f5d76e"), alt.value("#e6edf3")),
         strokeWidth=alt.condition(alt.datum.flip == "翻轉", alt.value(2.4), alt.value(0.6)),
         strokeDash=alt.condition(alt.datum.flip == "翻轉", alt.value([5, 3]), alt.value([0, 0])),
@@ -200,8 +201,8 @@ def bubble_chart(sector: pd.DataFrame, flips: pd.DataFrame | None = None, height
             alt.Tooltip("top_name:N", title="最大貢獻"),
         ],
     )
-    labels = base.mark_text(dy=-14, color="#e6edf3", fontSize=12).encode(text="label:N")
+    labels = base.mark_text(dy=-12, color="#e6edf3", fontSize=11).encode(text="label:N")
     chart = (zero_x + zero_y + bubbles + labels).properties(height=height).configure_view(stroke=None).configure_axis(
-        gridColor="#1d2c42", labelColor="#a9bccd", titleColor="#c4d3e4", domainColor="#2c425f"
-    ).configure_legend(labelColor="#c4d3e4", titleColor="#c4d3e4")
+        gridColor="#1d2c42", labelColor="#c5d2e0", titleColor="#d5e2ef", domainColor="#2c425f"
+    ).configure_legend(labelColor="#d5e2ef", titleColor="#d5e2ef", orient="bottom")
     st.altair_chart(chart, use_container_width=True)

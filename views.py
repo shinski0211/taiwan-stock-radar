@@ -126,24 +126,22 @@ def render_home():
     st.subheader("板塊資金雷達")
     st.caption("越右＝近 5 日買越多・越上＝比近 20 日平均更偏買・圈越大＝近 20 日金額越大。金色虛線＝今日漲潮／退潮翻轉。金額為估算值。")
     bubble_chart(sector, flips, height=500)
-    left, right = st.columns(2)
-    with left:
-        st.subheader("今日潮汐翻轉")
-        if flips is None or flips.empty:
-            st.caption("今日沒有板塊由流入轉流出，或由流出轉流入。")
-        else:
-            show = flips.rename(columns={"sector": "板塊", "flip": "翻轉", "prev_net_5d": "前次近5日", "net_5d": "近5日", "momentum": "力道"})
-            show_table(show, signed=("前次近5日", "近5日", "力道"), formats={"前次近5日": "%+.2f", "近5日": "%+.2f", "力道": "%+.2f"})
-    with right:
-        st.subheader("今日重點訊號")
-        rules = load_rules()
-        evaluated = evaluate_alerts(bundle, rules)
-        alerts = evaluated["alerts"][:8]
-        if not alerts:
-            st.caption("目前沒有達到預設門檻的通知。")
-        else:
-            for alert in alerts:
-                st.markdown(f"- **{alert['title']}**　{alert['detail']}")
+    st.subheader("今日潮汐翻轉")
+    if flips is None or flips.empty:
+        st.caption("今日沒有板塊由流入轉流出，或由流出轉流入。")
+    else:
+        show = flips.rename(columns={"sector": "板塊", "flip": "翻轉", "prev_net_5d": "前次近5日", "net_5d": "近5日"})
+        show = show[["板塊", "翻轉", "前次近5日", "近5日"]]
+        show_table(show, signed=("前次近5日", "近5日"), formats={"前次近5日": "%+.2f", "近5日": "%+.2f"})
+    st.subheader("今日重點訊號")
+    rules = load_rules()
+    evaluated = evaluate_alerts(bundle, rules)
+    alerts = evaluated["alerts"][:8]
+    if not alerts:
+        st.caption("目前沒有達到預設門檻的通知。")
+    else:
+        for alert in alerts:
+            st.markdown(f"- **{alert['title']}**　{alert['detail']}")
     st.caption(
         f"資料期間 {bundle['dates'][0]} ～ {bundle['as_of']}｜"
         f"已抓取 {'＋'.join(bundle.get('fetched_markets') or []) or '無'}｜"
@@ -225,11 +223,12 @@ def render_rankings():
         f"net_{suffix}": "三大法人",
     }
     ranked = stocks[cols].rename(columns=rename)
+    compact = ["代號", "公司", "三大法人", "外資", "投信", "自營商"]
     st.subheader(f"{window}買超前 15")
-    show_table(ranked.nlargest(15, "三大法人"), signed=("外資", "投信", "自營商", "三大法人"),
+    show_table(ranked.nlargest(15, "三大法人")[compact], signed=("外資", "投信", "自營商", "三大法人"),
                formats={column: "%+.2f" for column in ["外資", "投信", "自營商", "三大法人"]})
     st.subheader(f"{window}賣超前 15")
-    show_table(ranked.nsmallest(15, "三大法人"), signed=("外資", "投信", "自營商", "三大法人"),
+    show_table(ranked.nsmallest(15, "三大法人")[compact], signed=("外資", "投信", "自營商", "三大法人"),
                formats={column: "%+.2f" for column in ["外資", "投信", "自營商", "三大法人"]})
     joint = joint_rankings(stocks, threshold_yi=float(threshold), window="5d")
     st.subheader("外資與投信同買／同賣（近5日）")
