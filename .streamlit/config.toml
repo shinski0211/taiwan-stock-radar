@@ -4,4 +4,10 @@ primaryColor = "#e5484d"
 backgroundColor = "#0b1220"
 secondaryBackgroundColor = "#121c2e"
 textColor = "#e6edf3"
-font = "sans serif"
+font = "Noto Sans TC:https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap, sans-serif"
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false
