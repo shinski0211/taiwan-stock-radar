@@ -1,0 +1,21 @@
+# 資金異常通知規則。金額單位為億元（估算值：股數 × 最新收盤價）。
+# 本檔只決定門檻，不會對外發送訊息。
+
+[tide]
+enabled = true
+# 板塊近5日淨額由負轉正或由正轉負即列入。
+
+[joint]
+enabled = true
+threshold_yi = 0.5
+window = "5d"
+
+[streak]
+enabled = true
+min_days = 3
+column = "net_shares"
+
+[muted]
+enabled = true
+min_buy_yi = 1.0
+max_return_pct = 2.0

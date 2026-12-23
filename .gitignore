@@ -1,0 +1,14 @@
+.cache/
+.cache/**
+__pycache__/
+*.pyc
+.pytest_cache/
+.streamlit/secrets.toml
+.env
+.env.*
+*.pem
+*.key
+out/
+*.sqlite
+.coverage
+htmlcov/

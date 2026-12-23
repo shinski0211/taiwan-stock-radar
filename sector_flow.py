@@ -20,7 +20,14 @@ import requests
 from themes import CODE_TO_THEME, theme_label
 
 HEADERS = {"User-Agent": "Mozilla/5.0 (taiwan-stock-radar local preview)"}
-TIMEOUT = 15
+TIMEOUT = 25
+TIMEOUT_BY_HOST = {
+    "openapi.twse.com.tw": 30,
+    "www.twse.com.tw": 30,
+    "www.tpex.org.tw": 45,
+}
+INDUSTRY_TIMEOUT = 45
+INDUSTRY_RETRIES = 3
 
 TWSE_T86_URL = "https://www.twse.com.tw/rwd/zh/fund/T86"
 TPEX_DAILY_TRADE_URL = "https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade"
@@ -89,17 +96,39 @@ def _num(value) -> float:
         return float("nan")
 
 
-def _get_json(url, params=None, retries=0):
+def _field_index(fields, name):
+    try:
+        return list(fields).index(name)
+    except ValueError:
+        return None
+
+
+def timeout_for(url: str, override: float | None = None) -> float:
+    if override is not None:
+        return float(override)
+    for host, seconds in TIMEOUT_BY_HOST.items():
+        if host in str(url):
+            return float(seconds)
+    return float(TIMEOUT)
+
+
+def _get_json(url, params=None, retries=0, timeout=None):
     last_exc = None
+    wait = timeout_for(url, timeout)
+    headers = dict(HEADERS)
+    if "tpex.org.tw" in str(url):
+        headers["Referer"] = "https://www.tpex.org.tw/"
+    elif "twse.com.tw" in str(url):
+        headers["Referer"] = "https://www.twse.com.tw/"
     for attempt in range(retries + 1):
         try:
-            resp = requests.get(url, params=params, headers=HEADERS, timeout=TIMEOUT)
+            resp = requests.get(url, params=params, headers=headers, timeout=wait)
             resp.raise_for_status()
             return resp.json()
         except Exception as exc:  # noqa: BLE001 - 重試後交由呼叫端呈現
             last_exc = exc
             if attempt < retries:
-                time.sleep(1.5)
+                time.sleep(1.5 * (2 ** attempt))
     raise last_exc
 
 
@@ -120,11 +149,19 @@ def fetch_twse_day(day: date):
     if "三大法人買賣超股數" not in fields:
         return None, f"上市法人 {day.isoformat()} 欄位格式異常，已略過"
     net_idx = fields.index("三大法人買賣超股數")
+    foreign_idx = _field_index(fields, "外陸資買賣超股數(不含外資自營商)")
+    foreign_dealer_idx = _field_index(fields, "外資自營商買賣超股數")
+    trust_idx = _field_index(fields, "投信買賣超股數")
+    dealer_idx = _field_index(fields, "自營商買賣超股數")
     out = []
     for row in rows:
         code = str(row[0]).strip()
         if not is_ordinary_stock(code):
             continue
+        foreign = _num(row[foreign_idx]) if foreign_idx is not None else float("nan")
+        foreign_dealer = _num(row[foreign_dealer_idx]) if foreign_dealer_idx is not None else 0.0
+        if foreign == foreign:
+            foreign = foreign + (foreign_dealer if foreign_dealer == foreign_dealer else 0.0)
         out.append(
             {
                 "date": day.isoformat(),
@@ -132,6 +169,9 @@ def fetch_twse_day(day: date):
                 "name": str(row[1]).strip(),
                 "market": "上市",
                 "net_shares": _num(row[net_idx]),
+                "foreign_shares": foreign,
+                "trust_shares": _num(row[trust_idx]) if trust_idx is not None else float("nan"),
+                "dealer_shares": _num(row[dealer_idx]) if dealer_idx is not None else float("nan"),
             }
         )
     return pd.DataFrame(out), None
@@ -157,11 +197,15 @@ def fetch_tpex_day(day: date):
         return None, None
     if not fields or "三大法人買賣超股數合計" not in fields[-1]:
         return None, f"上櫃法人 {day.isoformat()} 欄位格式異常，已略過"
+    # TPEx 欄名重複，改以固定欄位位置讀取：外資合計買賣超=10、投信=13、自營商合計=22、三大法人=23。
     out = []
     for row in rows:
         code = str(row[0]).strip()
         if not is_ordinary_stock(code):
             continue
+        foreign = _num(row[10]) if len(row) > 10 else float("nan")
+        trust = _num(row[13]) if len(row) > 13 else float("nan")
+        dealer = _num(row[22]) if len(row) > 22 else float("nan")
         out.append(
             {
                 "date": day.isoformat(),
@@ -169,13 +213,21 @@ def fetch_tpex_day(day: date):
                 "name": str(row[1]).strip(),
                 "market": "上櫃",
                 "net_shares": _num(row[-1]),
+                "foreign_shares": foreign,
+                "trust_shares": trust,
+                "dealer_shares": dealer,
             }
         )
     return pd.DataFrame(out), None
 
 
-def fetch_industry_mapping():
-    """回傳 (mapping DataFrame, warnings list)。單一來源失敗時降級為另一市場。"""
+def fetch_industry_mapping(getter=None):
+    """回傳 (mapping DataFrame, warnings list)。單一來源失敗時降級為另一市場。
+
+    上櫃 mopsfin_t187ap03_O 偶爾超過 15 秒，必須用較長 timeout 與重試，
+    否則上櫃股票會在產業對照階段被整批略過。
+    """
+    getter = getter or _get_json
     frames, warnings = [], []
     sources = [
         ("上市", TWSE_INDUSTRY_URL, "公司代號", "產業別"),
@@ -183,7 +235,7 @@ def fetch_industry_mapping():
     ]
     for market, url, code_field, industry_field in sources:
         try:
-            data = _get_json(url, retries=1)
+            data = getter(url, retries=INDUSTRY_RETRIES, timeout=INDUSTRY_TIMEOUT)
             rows = []
             for item in data:
                 code = str(item.get(code_field, "")).strip()
@@ -201,15 +253,62 @@ def fetch_industry_mapping():
             if rows:
                 frames.append(pd.DataFrame(rows))
             else:
-                warnings.append(f"{market}產業分類無有效資料")
+                warnings.append(f"{market}產業分類無有效資料，該市場個股無法納入板塊雷達")
         except Exception as exc:  # noqa: BLE001
-            warnings.append(f"{market}產業分類取得失敗：{exc}")
+            warnings.append(f"{market}產業分類取得失敗：{exc}。該市場個股不會靜默消失，畫面會列出未對照檔數")
     mapping = (
         pd.concat(frames, ignore_index=True).drop_duplicates(["code", "market"])
         if frames
         else pd.DataFrame(columns=["code", "market", "industry_code", "sector"])
     )
     return mapping, warnings
+
+
+def mapping_coverage(daily: pd.DataFrame, mapping: pd.DataFrame) -> dict:
+    """統計因產業分類缺漏而未納入雷達的上市／上櫃檔數。"""
+    empty = {
+        "listed_stocks": 0, "otc_stocks": 0,
+        "listed_unmapped": 0, "otc_unmapped": 0,
+        "listed_mapped": 0, "otc_mapped": 0,
+    }
+    if daily is None or daily.empty:
+        return empty
+    stocks = daily[["code", "market"]].drop_duplicates()
+    if mapping is None or mapping.empty:
+        listed = int((stocks.market == "上市").sum())
+        otc = int((stocks.market == "上櫃").sum())
+        empty.update({
+            "listed_stocks": listed, "otc_stocks": otc,
+            "listed_unmapped": listed, "otc_unmapped": otc,
+        })
+        return empty
+    merged = stocks.merge(mapping[["code", "market"]], on=["code", "market"], how="left", indicator=True)
+    listed = merged[merged.market == "上市"]
+    otc = merged[merged.market == "上櫃"]
+    return {
+        "listed_stocks": int(len(listed)),
+        "otc_stocks": int(len(otc)),
+        "listed_mapped": int((listed["_merge"] == "both").sum()),
+        "otc_mapped": int((otc["_merge"] == "both").sum()),
+        "listed_unmapped": int((listed["_merge"] == "left_only").sum()),
+        "otc_unmapped": int((otc["_merge"] == "left_only").sum()),
+    }
+
+
+def coverage_warnings(coverage: dict) -> list[str]:
+    warnings = []
+    if coverage.get("otc_unmapped"):
+        warnings.append(
+            f"上櫃有 {coverage['otc_unmapped']} 檔因產業分類缺漏未納入板塊雷達"
+            f"（上櫃共 {coverage.get('otc_stocks', 0)} 檔，已對照 {coverage.get('otc_mapped', 0)} 檔）。"
+            "這通常是櫃買產業分類 API 逾時或失敗，不是上櫃沒有法人資料。"
+        )
+    if coverage.get("listed_unmapped"):
+        warnings.append(
+            f"上市有 {coverage['listed_unmapped']} 檔因產業分類缺漏未納入板塊雷達"
+            f"（上市共 {coverage.get('listed_stocks', 0)} 檔，已對照 {coverage.get('listed_mapped', 0)} 檔）。"
+        )
+    return warnings
 
 
 def fetch_latest_prices():
@@ -276,7 +375,9 @@ def aggregate_flow(daily: pd.DataFrame, mapping: pd.DataFrame, prices: pd.DataFr
         raise ValueError(f"未知分類方式：{classification}")
     stats = {"unmapped_stocks": 0, "missing_price_stocks": 0, "dates": [],
              "total_stocks": 0, "theme_mapped_stocks": 0,
-             "theme_stock_coverage_pct": 0.0, "theme_flow_coverage_pct": 0.0}
+             "theme_stock_coverage_pct": 0.0, "theme_flow_coverage_pct": 0.0,
+             "listed_unmapped": 0, "otc_unmapped": 0,
+             "mapped_markets": [], "fetched_markets": []}
     empty_sector = pd.DataFrame(
         columns=["sector", "industry_code", "net_5d", "prev_5d", "momentum",
                  "size_20d", "net_20d", "stock_count", "quadrant", "direction"]
@@ -291,6 +392,10 @@ def aggregate_flow(daily: pd.DataFrame, mapping: pd.DataFrame, prices: pd.DataFr
     df = daily.copy()
     df["net_shares"] = pd.to_numeric(df["net_shares"], errors="coerce")
     df = df.dropna(subset=["net_shares"])
+    stats["fetched_markets"] = sorted(df["market"].dropna().unique())
+    coverage = mapping_coverage(df, mapping)
+    stats["listed_unmapped"] = coverage["listed_unmapped"]
+    stats["otc_unmapped"] = coverage["otc_unmapped"]
     merged = df.merge(mapping, on=["code", "market"], how="left", indicator="_mapped")
     stats["unmapped_stocks"] = int(
         merged.loc[merged["_mapped"] == "left_only", ["code", "market"]]
@@ -298,6 +403,7 @@ def aggregate_flow(daily: pd.DataFrame, mapping: pd.DataFrame, prices: pd.DataFr
         .shape[0]
     )
     merged = merged[merged["_mapped"] == "both"].drop(columns="_mapped")
+    stats["mapped_markets"] = sorted(merged["market"].dropna().unique()) if not merged.empty else []
     merged = merged.merge(prices, on=["code", "market"], how="left")
     stats["missing_price_stocks"] = int(
         merged.loc[merged["close"].isna(), ["code", "market"]].drop_duplicates().shape[0]
@@ -407,7 +513,8 @@ def _collect_raw(target_days: int = 20, today: date | None = None):
     # 直到湊滿 target_days 或回溯 45 個日曆日。
     candidates = []
     day = today
-    while len(candidates) < target_days and (today - day).days <= 45:
+    # 多抓幾個平日候選，避免「今天尚未公布」時少算一個交易日。
+    while len(candidates) < target_days + 8 and (today - day).days <= 45:
         if day.weekday() < 5:
             candidates.append(day)
         day -= timedelta(days=1)
@@ -466,6 +573,8 @@ def _collect_raw(target_days: int = 20, today: date | None = None):
     warnings.extend(price_warnings)
 
     daily = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    coverage = mapping_coverage(daily, mapping)
+    warnings.extend(coverage_warnings(coverage))
     return daily, mapping, prices, warnings, markets_seen, price_dates
 
 
@@ -476,13 +585,23 @@ def _meta_from_stats(stats, warnings, markets_seen, price_dates):
         warnings.append(
             f"僅取得 {len(dates)} 個交易日，力道變化（近5日－前5日）的前5日資料不完整"
         )
+    mapped_markets = list(stats.get("mapped_markets") or [])
+    fetched_markets = sorted(markets_seen)
+    if "上櫃" in fetched_markets and "上櫃" not in mapped_markets:
+        warnings.append("已抓到上櫃法人資料，但上櫃產業分類未完成，雷達目前不含上櫃個股")
+    if "上市" in fetched_markets and "上市" not in mapped_markets:
+        warnings.append("已抓到上市法人資料，但上市產業分類未完成，雷達目前不含上市個股")
     return {
         "dates": dates,
         "trading_days": len(dates),
         "date_start": dates[0] if dates else None,
         "date_end": dates[-1] if dates else None,
-        "markets": sorted(markets_seen),
+        "fetched_markets": fetched_markets,
+        "mapped_markets": mapped_markets,
+        "markets": mapped_markets,
         "price_dates": price_dates,
+        "listed_unmapped": stats.get("listed_unmapped", 0),
+        "otc_unmapped": stats.get("otc_unmapped", 0),
         "warnings": warnings,
         "unmapped_stocks": stats.get("unmapped_stocks", 0),
         "missing_price_stocks": stats.get("missing_price_stocks", 0),
@@ -500,6 +619,11 @@ def collect_sector_flow(target_days: int = 20, today: date | None = None,
         target_days, today)
     sector, stock, stats = aggregate_flow(daily, mapping, prices, classification)
     return sector, stock, _meta_from_stats(stats, warnings, markets_seen, price_dates)
+
+
+def collect_raw_bundle(target_days: int = 25, today: date | None = None):
+    """公開原始資料包，供潮汐彙整與回放使用。"""
+    return _collect_raw(target_days, today)
 
 
 def collect_sector_views(target_days: int = 20, today: date | None = None):
