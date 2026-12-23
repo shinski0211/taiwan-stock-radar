@@ -68,6 +68,32 @@ class AlertRuleTest(unittest.TestCase):
         self.assertIn("這是資金流向整理，不是買賣建議。", markdown)
         self.assertIn("三大法人買賣超股數 × 最新收盤價的估算", digest["header"])
 
+    def test_digest_official_amounts_use_yi_units(self):
+        digest = build_digest(
+            {
+                "as_of": "2026-12-23",
+                "freshness": {"label": "資料日期 2026-12-23", "level": "ok"},
+                "official": {"combined": {
+                    "foreign_net": -18482000000,
+                    "trust_net": 1083000000,
+                    "dealer_net": 54000000,
+                    "total_net": -17344000000,
+                }},
+                "warnings": [],
+                "sector": pd.DataFrame(),
+                "stocks": pd.DataFrame(),
+                "flips": pd.DataFrame(),
+                "daily": pd.DataFrame(),
+                "returns": pd.DataFrame(),
+                "dates": ["2026-12-23"],
+            },
+            load_rules(),
+        )
+        markdown = digest_markdown(digest)
+        self.assertIn("官方三大法人（上市＋上櫃，億元）", markdown)
+        self.assertIn("-184.82 億元", markdown)
+        self.assertNotIn("上市＋上櫃，元", markdown)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -12,6 +12,7 @@ from views import (
     render_market,
     render_podcast_page,
     render_profile,
+    render_quadrant,
     render_radar,
     render_rankings,
     render_robot_page,
@@ -46,6 +47,7 @@ pages = {
     "總覽": [
         st.Page(render_home, title="潮汐日報", url_path="overview", default=True),
         st.Page(render_radar, title="板塊資金雷達與回放", url_path="radar"),
+        st.Page(render_quadrant, title="價量四象限", url_path="quadrant"),
         st.Page(render_rankings, title="法人籌碼榜單", url_path="rankings"),
         st.Page(render_themes, title="題材輪動", url_path="themes"),
     ],

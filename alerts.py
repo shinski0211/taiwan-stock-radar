@@ -14,7 +14,8 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from chart_export import export_radar_png
+from chart_export import export_quadrant_png, export_radar_png
+from turnover_quadrant import collect_quadrant_snapshot
 from digest_text import digest_headline_block
 from money_flow import (
     collect_tide_bundle,
@@ -181,15 +182,18 @@ def digest_markdown(digest: dict) -> str:
         f"- 已抓取市場：{'＋'.join(digest.get('fetched_markets') or []) or '無'}",
         f"- 實際納入雷達：{'＋'.join(digest.get('mapped_markets') or []) or '無'}",
         "",
-        "## 官方三大法人（上市＋上櫃，元）",
+        "## 官方三大法人（上市＋上櫃，億元）",
     ]
     official = digest.get("official_institutional")
     if official:
+        def _yi(raw):
+            return f"{(raw or 0) / 1e8:+,.2f}"
+
         lines.extend([
-            f"- 外資：{official.get('foreign_net', 0):+,}",
-            f"- 投信：{official.get('trust_net', 0):+,}",
-            f"- 自營商：{official.get('dealer_net', 0):+,}",
-            f"- 合計：{official.get('total_net', 0):+,}",
+            f"- 外資：{_yi(official.get('foreign_net'))} 億元",
+            f"- 投信：{_yi(official.get('trust_net'))} 億元",
+            f"- 自營商：{_yi(official.get('dealer_net'))} 億元",
+            f"- 合計：{_yi(official.get('total_net'))} 億元",
         ])
     else:
         lines.append("- 官方金額暫時無法取得")
@@ -218,7 +222,7 @@ def main(argv=None) -> int:
     parser.add_argument("--format", choices=["json", "markdown", "both"], default="both")
     parser.add_argument("--rules", default=str(DEFAULT_RULES))
     parser.add_argument("--output-dir", default="")
-    parser.add_argument("--chart", action="store_true", help="若已安裝 matplotlib，另存深色泡泡雷達 PNG")
+    parser.add_argument("--chart", action="store_true", help="若已安裝 matplotlib，另存深色泡泡雷達與價量四象限 PNG")
     args = parser.parse_args(argv)
     bundle = collect_tide_bundle()
     digest = build_digest(bundle, load_rules(Path(args.rules)))
@@ -234,6 +238,13 @@ def main(argv=None) -> int:
                 folder / "sector_radar.png",
             )
             digest["chart_png"] = png
+            quadrant = collect_quadrant_snapshot("industry")
+            digest["quadrant_png"] = export_quadrant_png(
+                quadrant.get("frame"),
+                quadrant.get("as_of"),
+                quadrant.get("prev_date"),
+                folder / "turnover_quadrant.png",
+            )
         (folder / "tide_digest.json").write_text(json.dumps(digest, ensure_ascii=False, indent=2), encoding="utf-8")
         (folder / "tide_digest.md").write_text(markdown, encoding="utf-8")
     if args.format in {"json", "both"}:
