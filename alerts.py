@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import tomllib
 from datetime import datetime
 from pathlib import Path
@@ -219,6 +220,7 @@ def main(argv=None) -> int:
     parser.add_argument("--rules", default=str(DEFAULT_RULES))
     parser.add_argument("--output-dir", default="")
     parser.add_argument("--chart", action="store_true", help="若已安裝 matplotlib，另存深色泡泡雷達 PNG")
+    parser.add_argument("--send", action="store_true", help="僅在 ALERT_DRY_RUN=false 且已設定 DISCORD_WEBHOOK_URL 時送出")
     args = parser.parse_args(argv)
     bundle = collect_tide_bundle()
     digest = build_digest(bundle, load_rules(Path(args.rules)))
@@ -240,6 +242,19 @@ def main(argv=None) -> int:
         print(json.dumps(digest, ensure_ascii=False, indent=2))
     if args.format in {"markdown", "both"}:
         print(markdown)
+    if args.send:
+        dry_run = str(os.environ.get("ALERT_DRY_RUN", "true")).strip().lower()
+        webhook = str(os.environ.get("DISCORD_WEBHOOK_URL", "")).strip()
+        if dry_run == "false" and webhook:
+            from notifier import send_alert
+
+            send_alert(
+                markdown,
+                quote_timestamp=digest.get("generated_at"),
+                data_source="盤後資金流摘要",
+            )
+        else:
+            print("略過發送：需要 ALERT_DRY_RUN=false 且已設定 DISCORD_WEBHOOK_URL")
     return 0
 
 

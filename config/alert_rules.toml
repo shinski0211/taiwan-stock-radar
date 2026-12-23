@@ -19,3 +19,16 @@ column = "net_shares"
 enabled = true
 min_buy_yi = 1.0
 max_return_pct = 2.0
+
+# 盤中監看尚未定案。enabled 維持 false；觀察名單與規則保持空白，不預填代號或條件。
+[intraday]
+enabled = false
+cooldown_minutes = 60
+max_quote_age_seconds = 900
+market_open = "09:00"
+market_close = "13:30"
+watchlist = []
+rules = []
+# 定案後再填，例如：
+# watchlist = []
+# rules = []
