@@ -1,3 +1,4 @@
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -38,8 +39,9 @@ class RobotSupplyConfigTest(unittest.TestCase):
     def test_bad_tie_is_rejected(self):
         sample = ROOT / "config" / "robot_supply_chain.toml"
         text = sample.read_text(encoding="utf-8").replace('optimus_tie = "無"', 'optimus_tie = "確定"', 1)
-        path = ROOT / "config" / "_bad_robot_supply.toml"
-        path.write_text(text, encoding="utf-8")
+        with tempfile.NamedTemporaryFile("w", suffix=".toml", encoding="utf-8", delete=False) as handle:
+            handle.write(text)
+            path = Path(handle.name)
         try:
             with self.assertRaises(ValueError):
                 load_companies(path)

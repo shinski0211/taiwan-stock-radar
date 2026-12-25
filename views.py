@@ -19,7 +19,8 @@ from money_flow import collect_tide_bundle, consecutive_streaks, joint_rankings,
 from podcasts import render_podcasts
 from robot_supply import render_robots
 from digest_text import digest_headline_block
-from ui import bubble_chart, coverage_banner, fmt_yi, freshness_banner, show_table, signed_metric
+from turnover_quadrant import SCOPE_NOTE, collect_quadrant_snapshot
+from ui import bubble_chart, coverage_banner, fmt_yi, freshness_banner, quadrant_chart, show_table, signed_metric
 
 WATCHLIST_PATH = Path(__file__).resolve().parent / ".cache" / "watchlist.json"
 
@@ -95,7 +96,13 @@ def _official_metrics(bundle):
         return
     for col, (label, key) in zip(cols, labels):
         value = official.get(key, 0) / 1e8
-        signed_metric(col, label + "（官方，億元）", fmt_yi(value), fmt_yi(value))
+        if value > 0:
+            direction = "買超"
+        elif value < 0:
+            direction = "賣超"
+        else:
+            direction = "持平"
+        signed_metric(col, label + "（官方，億元）", fmt_yi(value), direction, polarity=value)
     st.caption("上方為證交所 BFI82U 與櫃買中心彙總的官方買賣金額；板塊與個股仍用股數 × 收盤價估算。")
 
 
@@ -124,7 +131,7 @@ def render_home():
     c3.metric("漲潮翻轉", int((flips["flip"] == "漲潮").sum()) if flips is not None and not flips.empty else 0)
     c4.metric("退潮翻轉", int((flips["flip"] == "退潮").sum()) if flips is not None and not flips.empty else 0)
     st.subheader("板塊資金雷達")
-    st.caption("越右＝近 5 日買越多・越上＝比近 20 日平均更偏買・圈越大＝近 20 日金額越大。金色虛線＝今日漲潮／退潮翻轉。金額為估算值。")
+    st.caption("越右＝近 5 日買越多・越上＝比近 20 日平均更偏買・圈越大＝近 20 日資金規模越大（億元）。金色虛線＝今日漲潮／退潮翻轉。金額為估算值。")
     bubble_chart(sector, flips, height=500)
     st.subheader("今日潮汐翻轉")
     if flips is None or flips.empty:
@@ -179,15 +186,15 @@ def render_radar():
         save_watchlist(picked)
         st.success("已儲存自選板塊")
     view = sector[sector.sector.isin(picked)] if picked else sector
-    st.caption("橫軸近 5 日估算淨額，縱軸相對近 20 日平均的力道，泡泡大小為近 20 日資金規模。金色虛線標示相對前一交易日的漲潮／退潮翻轉。")
+    st.caption("橫軸近 5 日估算淨額，縱軸相對近 20 日平均的力道，泡泡大小為近 20 日資金規模（億元）。金色虛線標示相對前一交易日的漲潮／退潮翻轉。")
     bubble_chart(view, flips, height=560)
     if view.empty:
         st.info("目前沒有可顯示的板塊。")
         return
-    summary = view[["sector", "tide", "quadrant", "net_5d", "momentum", "net_20d", "size_20d", "buy_count", "stock_count", "top_name", "top_net_5d"]].copy()
-    summary.columns = ["板塊", "潮汐", "狀態", "近5日（億元）", "力道（億元）", "近20日淨額（億元）", "近20日規模（億元）", "幾檔在買", "成份股數", "最大貢獻", "貢獻近5日（億元）"]
-    show_table(summary, signed=("近5日（億元）", "力道（億元）", "近20日淨額（億元）", "貢獻近5日（億元）"),
-               formats={column: "%+.2f" for column in ["近5日（億元）", "力道（億元）", "近20日淨額（億元）", "貢獻近5日（億元）"]})
+    summary = view[["sector", "tide", "quadrant", "buy_count", "net_5d", "momentum", "net_20d", "size_20d"]].copy()
+    summary.columns = ["板塊", "潮汐", "狀態", "幾檔在買", "近5日（億元）", "力道（億元）", "近20日淨額（億元）", "規模（億元）"]
+    show_table(summary, signed=("近5日（億元）", "力道（億元）", "近20日淨額（億元）"),
+               formats={column: "+,.2f" for column in ["近5日（億元）", "力道（億元）", "近20日淨額（億元）"]} | {"規模（億元）": ",.2f"})
     chosen_sector = st.selectbox("查看板塊成份股", list(view.sector), key="radar_detail")
     detail = stocks[stocks.sector == chosen_sector][
         ["code", "name", "market", "net_1d", "foreign_5d", "trust_5d", "dealer_5d", "net_5d", "net_20d", "close"]
@@ -256,23 +263,107 @@ def render_rankings():
         st.caption("條件：近5日三大法人估算淨買超 ≥ 1 億，且近5日收盤漲幅 ≤ 2%。報酬用真實收盤價計算。")
 
 
+@st.cache_data(ttl=1800, show_spinner=False)
+def _cached_quadrant(classification: str = "industry"):
+    return collect_quadrant_snapshot(classification)
+
+
+def _quadrant_or_stop(classification: str):
+    try:
+        with st.spinner("正在抓取最近兩個交易日的上市／上櫃收盤行情…"):
+            snapshot = _cached_quadrant(classification)
+    except Exception as error:
+        st.error(f"價量四象限資料取得失敗：{error}")
+        return None
+    if snapshot.get("degraded"):
+        _cached_quadrant.clear()
+    return snapshot
+
+
+def render_quadrant_panel(default_classification: str = "官方產業"):
+    st.markdown(f"**{SCOPE_NOTE}**")
+    st.caption("橫軸是各板塊成交金額占上市＋上櫃普通股總成交的比重，相對前一交易日增減幾個百分點。這不是法人買賣超，也不能直接解讀成資金淨流入。")
+    classification_label = st.radio(
+        "分類方式",
+        ["官方產業", "主題子板塊"],
+        horizontal=True,
+        index=0 if default_classification == "官方產業" else 1,
+        key=f"quad_class_{default_classification}",
+    )
+    classification = "theme" if classification_label == "主題子板塊" else "industry"
+    snapshot = _quadrant_or_stop(classification)
+    if not snapshot:
+        return
+    as_of = snapshot.get("as_of") or "無資料"
+    prev = snapshot.get("prev_date") or "無資料"
+    st.markdown(
+        f'<div class="tide-banner"><strong>比較日期</strong>　當日 {as_of}　vs　前日 {prev}<br>'
+        f'{snapshot.get("compare_label") or ""}　納入市場：{"＋".join(snapshot.get("markets") or []) or "無"}</div>',
+        unsafe_allow_html=True,
+    )
+    st.caption(snapshot.get("return_note") or "")
+    st.caption("目前只提供已核對的「當日 vs 前日」兩日比較；沒有把盤中或不完整行情混進圖裡。")
+    for warning in snapshot.get("warnings") or []:
+        st.warning(warning)
+    frame = snapshot.get("frame")
+    if frame is None or frame.empty:
+        st.info("兩日行情不足，暫時無法分類四象限。")
+        return
+    st.caption("四角標示：右上價量齊揚、左上逆勢抗跌、左下資金撤出／修正、右下資金進場／股價未漲。未標名的點可把游標移上去查看。")
+    quadrant_chart(frame, height=540)
+    show = frame[[
+        "sector", "quadrant_code", "quadrant", "share_delta", "share_today", "share_prev",
+        "daily_return", "return_basis", "stock_count",
+    ]].copy()
+    show.columns = [
+        "板塊", "象限", "分類", "成交比重增減（百分點）", "當日成交比重（%）", "前日成交比重（%）",
+        "當日漲跌幅（%）", "漲跌幅口徑", "成份股數",
+    ]
+    show_table(
+        show,
+        signed=("成交比重增減（百分點）", "當日漲跌幅（%）"),
+        formats={
+            "成交比重增減（百分點）": "%+.2f",
+            "當日成交比重（%）": "%.2f",
+            "前日成交比重（%）": "%.2f",
+            "當日漲跌幅（%）": "%+.2f",
+        },
+    )
+    counts = frame["quadrant"].value_counts()
+    st.caption(
+        "｜".join(
+            f"{name} {int(counts.get(name, 0))}"
+            for name in ["價量齊揚", "逆勢抗跌", "資金撤出／修正", "資金進場／股價未漲", "近軸／持平"]
+        )
+    )
+
+
+def render_quadrant():
+    st.header("價量四象限")
+    st.caption("用官方盤後成交金額看板塊熱度變化，並對照當日漲跌。請與法人資金雷達分開閱讀。")
+    render_quadrant_panel("官方產業")
+
+
 def render_themes():
     st.header("題材輪動")
-    st.caption("顏色代表法人淨流入／流出：紅＝流入、綠＝流出。力道只描述近5日相對近20日平均的加速或放緩，不用另一套漲跌顏色。這不是成交熱度代理，也不是投資建議。")
-    bundle = _bundle_or_stop("theme")
-    if not bundle:
-        return
-    freshness_banner(bundle["freshness"])
-    coverage_banner(bundle)
-    sector = bundle["sector"]
-    if sector is None or sector.empty:
-        st.info("主題資料不足。")
-        return
-    view = sector[["sector", "tide", "net_5d", "prev_5d", "momentum", "foreign_5d", "trust_5d", "dealer_5d", "buy_count", "stock_count", "top_name"]].copy()
-    view.columns = ["主題", "潮汐", "近5日（億元）", "前5日（億元）", "力道（億元）", "外資5日", "投信5日", "自營商5日", "幾檔在買", "成份股數", "最大貢獻"]
-    show_table(view, signed=("近5日（億元）", "前5日（億元）", "力道（億元）", "外資5日", "投信5日", "自營商5日"),
-               formats={column: "%+.2f" for column in ["近5日（億元）", "前5日（億元）", "力道（億元）", "外資5日", "投信5日", "自營商5日"]})
-    st.caption("PR #2 的成交金額代理熱度屬試驗功能，本版改以可核對的法人估算流向為主，避免把成交熱度誤當成淨流入。")
+    flow_tab, quad_tab = st.tabs(["法人流向", "價量四象限"])
+    with flow_tab:
+        st.caption("顏色代表法人淨流入／流出：紅＝流入、綠＝流出。力道只描述近5日相對近20日平均的加速或放緩，不用另一套漲跌顏色。這不是成交熱度代理，也不是投資建議。")
+        bundle = _bundle_or_stop("theme")
+        if bundle:
+            freshness_banner(bundle["freshness"])
+            coverage_banner(bundle)
+            sector = bundle["sector"]
+            if sector is None or sector.empty:
+                st.info("主題資料不足。")
+            else:
+                view = sector[["sector", "tide", "net_5d", "prev_5d", "momentum", "foreign_5d", "trust_5d", "dealer_5d", "buy_count", "stock_count", "top_name"]].copy()
+                view.columns = ["主題", "潮汐", "近5日（億元）", "前5日（億元）", "力道（億元）", "外資5日", "投信5日", "自營商5日", "幾檔在買", "成份股數", "最大貢獻"]
+                show_table(view, signed=("近5日（億元）", "前5日（億元）", "力道（億元）", "外資5日", "投信5日", "自營商5日"),
+                           formats={column: "%+.2f" for column in ["近5日（億元）", "前5日（億元）", "力道（億元）", "外資5日", "投信5日", "自營商5日"]})
+                st.caption("法人流向與成交熱度分開呈現。成交比重四象限請切到「價量四象限」分頁，避免把成交熱度誤當成淨流入。")
+    with quad_tab:
+        render_quadrant_panel("主題子板塊")
 
 
 def render_podcast_page():
@@ -507,7 +598,7 @@ def render_backtest():
 
 def render_alerts():
     st.header("資金異常通知規則")
-    st.caption("這裡只調整門檻並預覽摘要。程式不會讀取權杖，也不會對外發送訊息。排程請用 `python alerts.py`。")
+    st.caption("這裡只調整門檻並預覽摘要，不會寫回 `config/alert_rules.toml`。程式不會讀取權杖，也不會對外發送訊息。排程請用 `python alerts.py`。")
     rules = load_rules()
     tide_on = st.checkbox("板塊漲潮／退潮翻轉", value=bool((rules.get("tide") or {}).get("enabled", True)))
     joint_on = st.checkbox("外資與投信同買／同賣", value=bool((rules.get("joint") or {}).get("enabled", True)))
