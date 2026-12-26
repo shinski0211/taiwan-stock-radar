@@ -15,7 +15,10 @@
       <button type="button" data-value="industry">官方產業</button>
     </div>
   </div>
-  <div id="radar-status" class="banner">正在讀取板塊資金…</div>
+  <div class="card-head">
+    <div id="radar-status" class="banner">正在讀取板塊快取…</div>
+    <button type="button" class="refresh-btn" id="refresh-radar">嘗試更新</button>
+  </div>
   <div id="radar-chart" class="chart tall"></div>
   <div id="radar-table"></div>
 </section>
@@ -29,7 +32,10 @@
     </div>
   </div>
   <p class="muted" id="quad-scope">成交比重變化（市場熱度代理，非三大法人買賣超金額）</p>
-  <div id="quad-status" class="banner">正在讀取兩日成交行情…</div>
+  <div class="card-head">
+    <div id="quad-status" class="banner">正在讀取四象限快取…</div>
+    <button type="button" class="refresh-btn" id="refresh-quad">嘗試更新</button>
+  </div>
   <div class="quad-legend">
     <span>右上 價量齊揚</span>
     <span>左上 逆勢抗跌</span>

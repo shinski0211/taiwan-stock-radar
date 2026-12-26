@@ -1,0 +1,20 @@
+{
+  "generated_at": "2026-12-26 18:12 台北時間",
+  "as_of": "2026-12-24",
+  "industry_as_of": "2026-12-24",
+  "quadrant_as_of": "2026-12-24",
+  "quadrant_prev_date": "2026-12-23",
+  "theme_sectors": 74,
+  "industry_sectors": 34,
+  "theme_stocks": 1912,
+  "industry_stocks": 1912,
+  "quadrant_industry_rows": 34,
+  "quadrant_theme_rows": 74,
+  "alerts": 38,
+  "sources": [
+    "TWSE T86 / BFI82U",
+    "TPEx 三大法人與收盤行情",
+    "證交所／櫃買公開產業分類"
+  ],
+  "note": "全部數字來自公開盤後資料彙整，不是即時交易訊號。"
+}

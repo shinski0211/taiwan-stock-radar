@@ -23,6 +23,7 @@ from cache_paths import cache_dir
 from digest_text import digest_headline_block
 from money_flow import collect_tide_bundle
 from notifier import is_dry_run
+from snapshot_store import load_snapshot, quadrant_snapshot, radar_snapshot
 from turnover_quadrant import SCOPE_NOTE, collect_quadrant_snapshot
 
 ROOT = Path(__file__).resolve().parent
@@ -274,6 +275,33 @@ def _quadrant_payload(snapshot: dict, classification: str) -> dict:
     }
 
 
+def _mark_snapshot(payload: dict, *, live: bool = False, refresh_failed: bool = False) -> dict:
+    data = dict(payload)
+    as_of = data.get("as_of")
+    data["snapshot"] = not live
+    data["source"] = "live" if live else "bundled_snapshot"
+    data["refresh_failed"] = bool(refresh_failed)
+    if as_of:
+        data["snapshot_label"] = (
+            f"即時更新資料日期 {as_of}" if live else f"快取資料日期 {as_of}"
+        )
+    else:
+        data["snapshot_label"] = "快取資料日期未知"
+    if refresh_failed:
+        warnings = list(data.get("warnings") or [])
+        note = "即時更新未完成，畫面仍使用已打包的真實盤後快取。"
+        if note not in warnings:
+            warnings.append(note)
+        data["warnings"] = warnings
+    return data
+
+
+def _bundled_or_empty(payload: dict | None, empty: dict) -> dict:
+    if payload:
+        return _mark_snapshot(payload)
+    return empty
+
+
 def _alerts_payload(bundle: dict | None) -> dict:
     rules = load_rules()
     dry_run = is_dry_run()
@@ -340,63 +368,93 @@ def health():
         "websockets": False,
         "dry_run": True,
         "cache_dir": str(cache_dir()),
+        "snapshot": load_snapshot("meta") or {},
     }
 
 
 @app.get("/api/home")
-async def api_home():
-    bundle = await _run_budgeted(collect_tide_bundle, 25, "theme")
-    if not bundle:
+async def api_home(refresh: int = Query(0)):
+    bundled = load_snapshot("home")
+    if refresh:
+        bundle = await _run_budgeted(collect_tide_bundle, 25, "theme")
+        if bundle and bundle.get("dates"):
+            return _mark_snapshot(_home_payload(bundle), live=True)
+        if bundled:
+            return _mark_snapshot(bundled, refresh_failed=True)
         return JSONResponse(_empty_home("公開資料來源逾時或暫時無法取得，已改顯示空白狀態。"))
-    if not bundle.get("dates"):
-        payload = _home_payload(bundle)
-        payload["ok"] = False
-        payload["degraded"] = True
-        payload["reason"] = "目前沒有可用的法人交易日資料。"
-        return payload
-    return _home_payload(bundle)
+    return _bundled_or_empty(bundled, _empty_home("尚未打包盤後快取。"))
 
 
 @app.get("/api/radar")
-async def api_radar(classification: str = Query("theme")):
+async def api_radar(classification: str = Query("theme"), refresh: int = Query(0)):
     chosen = _classification(classification, "theme")
-    bundle = await _run_budgeted(collect_tide_bundle, 25, chosen)
-    if not bundle:
-        return {
-            "ok": False,
-            "degraded": True,
-            "classification": chosen,
-            "reason": "板塊資金資料逾時或暫時無法取得。",
-            "sectors": [],
-            "flips": [],
-            "stocks": [],
-            "warnings": ["板塊資金資料逾時或暫時無法取得。"],
-        }
-    return _radar_payload(bundle, chosen)
+    bundled = radar_snapshot(chosen)
+    empty = {
+        "ok": False,
+        "degraded": True,
+        "classification": chosen,
+        "reason": "板塊資金資料逾時或暫時無法取得。",
+        "sectors": [],
+        "flips": [],
+        "stocks": [],
+        "warnings": ["板塊資金資料逾時或暫時無法取得。"],
+    }
+    if refresh:
+        bundle = await _run_budgeted(collect_tide_bundle, 25, chosen)
+        if bundle and bundle.get("dates"):
+            return _mark_snapshot(_radar_payload(bundle, chosen), live=True)
+        if bundled:
+            return _mark_snapshot(bundled, refresh_failed=True)
+        return empty
+    return _bundled_or_empty(bundled, empty)
 
 
 @app.get("/api/quadrant")
-async def api_quadrant(classification: str = Query("industry")):
+async def api_quadrant(classification: str = Query("industry"), refresh: int = Query(0)):
     chosen = _classification(classification, "industry")
-    snapshot = await _run_budgeted(collect_quadrant_snapshot, chosen)
-    if not snapshot:
-        return {
-            "ok": False,
-            "degraded": True,
-            "classification": chosen,
-            "reason": "價量四象限資料逾時或暫時無法取得。",
-            "rows": [],
-            "warnings": ["價量四象限資料逾時或暫時無法取得。"],
-            "counts": {},
-            "scope_note": SCOPE_NOTE,
-        }
-    return _quadrant_payload(snapshot, chosen)
+    bundled = quadrant_snapshot(chosen)
+    empty = {
+        "ok": False,
+        "degraded": True,
+        "classification": chosen,
+        "reason": "價量四象限資料逾時或暫時無法取得。",
+        "rows": [],
+        "warnings": ["價量四象限資料逾時或暫時無法取得。"],
+        "counts": {},
+        "scope_note": SCOPE_NOTE,
+    }
+    if refresh:
+        snapshot = await _run_budgeted(collect_quadrant_snapshot, chosen)
+        if snapshot and snapshot.get("as_of") and snapshot.get("frame") is not None and not snapshot.get("frame").empty:
+            return _mark_snapshot(_quadrant_payload(snapshot, chosen), live=True)
+        if bundled:
+            return _mark_snapshot(bundled, refresh_failed=True)
+        return empty
+    return _bundled_or_empty(bundled, empty)
 
 
 @app.get("/api/alerts")
-async def api_alerts():
-    bundle = await _run_budgeted(collect_tide_bundle, 25, "theme")
-    return _alerts_payload(bundle)
+async def api_alerts(refresh: int = Query(0)):
+    bundled = load_snapshot("alerts")
+    if refresh:
+        bundle = await _run_budgeted(collect_tide_bundle, 25, "theme")
+        if bundle:
+            payload = _alerts_payload(bundle)
+            payload["send_enabled"] = False
+            payload["dry_run"] = True
+            return _mark_snapshot(payload, live=True)
+        if bundled:
+            failed = _mark_snapshot(bundled, refresh_failed=True)
+            failed["send_enabled"] = False
+            failed["dry_run"] = True
+            return failed
+        return _alerts_payload(None)
+    if bundled:
+        payload = _mark_snapshot(bundled)
+        payload["send_enabled"] = False
+        payload["dry_run"] = True
+        return payload
+    return _alerts_payload(None)
 
 
 @app.get("/", response_class=HTMLResponse)

@@ -193,11 +193,19 @@ function drawQuadrant(targetId, rows) {
   });
 }
 
-async function loadHome() {
+function snapshotBanner(data, fallback) {
+  const bits = [];
+  if (data.snapshot_label) bits.push(data.snapshot_label);
+  const freshness = (data.freshness && data.freshness.label) || data.reason || fallback;
+  if (freshness) bits.push(freshness);
+  if (data.refresh_failed) bits.push("即時更新未完成，仍顯示快取");
+  return bits.join("｜") || fallback;
+}
+
+async function loadHome(refresh) {
   try {
-    const data = await getJson("/api/home");
-    const freshness = (data.freshness && data.freshness.label) || data.reason || "資料狀態未知";
-    setBanner("status", freshness, data.ok ? "" : "warn");
+    const data = await getJson("/api/home" + (refresh ? "?refresh=1" : ""));
+    setBanner("status", snapshotBanner(data, "資料狀態未知"), data.ok ? "" : "warn");
     renderWarnings("warnings", data.warnings);
     const official = data.official;
     const officialRoot = document.getElementById("official-metrics");
@@ -256,12 +264,11 @@ async function loadHome() {
   }
 }
 
-async function loadRadar(classification) {
-  setBanner("radar-status", "正在讀取板塊資金…");
+async function loadRadar(classification, refresh) {
+  setBanner("radar-status", refresh ? "正在嘗試更新板塊資金…" : "正在讀取板塊快取…");
   try {
-    const data = await getJson("/api/radar?classification=" + encodeURIComponent(classification));
-    const label = data.as_of ? "資料日期 " + data.as_of : (data.reason || "板塊資料狀態未知");
-    setBanner("radar-status", label, data.ok ? "" : "warn");
+    const data = await getJson("/api/radar?classification=" + encodeURIComponent(classification) + (refresh ? "&refresh=1" : ""));
+    setBanner("radar-status", snapshotBanner(data, "板塊資料狀態未知"), data.ok ? "" : "warn");
     drawRadar("radar-chart", data.sectors, data.flips);
     renderTable("radar-table", [
       { key: "sector", label: "板塊" },
@@ -277,13 +284,13 @@ async function loadRadar(classification) {
   }
 }
 
-async function loadQuadrant(classification) {
-  setBanner("quad-status", "正在讀取兩日成交行情…");
+async function loadQuadrant(classification, refresh) {
+  setBanner("quad-status", refresh ? "正在嘗試更新兩日成交行情…" : "正在讀取四象限快取…");
   try {
-    const data = await getJson("/api/quadrant?classification=" + encodeURIComponent(classification));
+    const data = await getJson("/api/quadrant?classification=" + encodeURIComponent(classification) + (refresh ? "&refresh=1" : ""));
     const scope = document.getElementById("quad-scope");
     if (scope) scope.textContent = data.scope_note || scope.textContent;
-    const label = data.compare_label || data.reason || "四象限資料狀態未知";
+    const label = snapshotBanner(data, data.compare_label || "四象限資料狀態未知");
     setBanner("quad-status", label, data.ok ? "" : "warn");
     drawQuadrant("quad-chart", data.rows);
     const counts = document.getElementById("quad-counts");
@@ -305,7 +312,7 @@ async function loadQuadrant(classification) {
 
 function bindSwitch(rootId, loader) {
   const root = document.getElementById(rootId);
-  if (!root) return;
+  if (!root) return root;
   root.querySelectorAll("button").forEach((button) => {
     button.addEventListener("click", () => {
       root.querySelectorAll("button").forEach((item) => item.classList.remove("active"));
@@ -313,12 +320,20 @@ function bindSwitch(rootId, loader) {
       loader(button.dataset.value);
     });
   });
+  return root;
 }
 
-async function loadAlerts() {
+function activeValue(rootId, fallback) {
+  const root = document.getElementById(rootId);
+  const active = root && root.querySelector("button.active");
+  return (active && active.dataset.value) || fallback;
+}
+
+async function loadAlerts(refresh) {
   try {
-    const data = await getJson("/api/alerts");
-    setBanner("dry-run-banner", data.status || "dry-run 開啟，絕不外發訊息。", "safe");
+    const data = await getJson("/api/alerts" + (refresh ? "?refresh=1" : ""));
+    const status = (data.snapshot_label ? data.snapshot_label + "｜" : "") + (data.status || "dry-run 開啟，絕不外發訊息。");
+    setBanner("dry-run-banner", status, "safe");
     const metrics = document.getElementById("rule-metrics");
     const rules = data.rules || {};
     if (metrics) {
@@ -365,12 +380,24 @@ async function loadAlerts() {
 
 document.addEventListener("DOMContentLoaded", () => {
   const page = document.body.dataset.page;
-  if (page === "home") loadHome();
+  if (page === "home") {
+    loadHome();
+    const button = document.getElementById("refresh-home");
+    if (button) button.addEventListener("click", () => loadHome(true));
+  }
   if (page === "radar") {
     loadRadar("theme");
     loadQuadrant("industry");
     bindSwitch("radar-class", loadRadar);
     bindSwitch("quad-class", loadQuadrant);
+    const radarBtn = document.getElementById("refresh-radar");
+    const quadBtn = document.getElementById("refresh-quad");
+    if (radarBtn) radarBtn.addEventListener("click", () => loadRadar(activeValue("radar-class", "theme"), true));
+    if (quadBtn) quadBtn.addEventListener("click", () => loadQuadrant(activeValue("quad-class", "industry"), true));
   }
-  if (page === "alerts") loadAlerts();
+  if (page === "alerts") {
+    loadAlerts();
+    const button = document.getElementById("refresh-alerts");
+    if (button) button.addEventListener("click", () => loadAlerts(true));
+  }
 });

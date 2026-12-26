@@ -6,7 +6,10 @@
   <h1>盤後先看資金往哪裡走</h1>
   <p class="lede">彙整上市／上櫃三大法人流向、板塊漲退潮與重點指標。畫面載入後再以 JSON 取數，來源慢時會顯示狀態而不是卡住。</p>
 </section>
-<div id="status" class="banner">正在讀取盤後資料…</div>
+<div class="card-head">
+  <div id="status" class="banner">正在讀取盤後快取…</div>
+  <button type="button" class="refresh-btn" id="refresh-home">嘗試更新</button>
+</div>
 <div id="warnings"></div>
 <section class="metrics" id="official-metrics"></section>
 <section class="card" id="digest-card">

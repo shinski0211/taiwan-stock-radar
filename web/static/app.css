@@ -86,6 +86,16 @@ nav a.active, nav a:hover { border-color: #2c425f; background: #16263f; }
   cursor: pointer;
 }
 .switch button.active { outline: 2px solid #5aa7ff; }
+.refresh-btn {
+  border-radius: 10px;
+  border: 1px solid #2c425f;
+  background: #16263f;
+  color: var(--text);
+  padding: 7px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.card-head .banner { flex: 1; margin: 0; }
 table { width: 100%; border-collapse: collapse; font-size: .92rem; }
 th, td { padding: 8px 6px; border-bottom: 1px solid #1d2c42; text-align: left; }
 th { color: var(--muted); font-weight: 500; }

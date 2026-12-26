@@ -10,8 +10,11 @@ Grok Build 以 FastAPI 提供網頁（純 HTTP，不含 WebSocket）：
 
 ```bash
 pip install -r requirements.txt
+python scripts/build_snapshot.py
 uvicorn app:app --port 8502
 ```
+
+網頁預設讀取 `data/snapshot/` 內已打包的真實盤後 JSON，避免冷啟動時卡住。需要時可用 `?refresh=1` 嘗試即時更新，失敗會退回快取。
 
 本機若要沿用原本的 Streamlit 畫面：
 

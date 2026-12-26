@@ -6,7 +6,10 @@
   <h1>只預覽規則，不對外發送</h1>
   <p class="lede">這一頁讀取 `config/alert_rules.toml` 與當日摘要。無論環境如何，網頁都不會呼叫 Discord Webhook。</p>
 </section>
-<div id="dry-run-banner" class="banner safe">正在確認 dry-run 狀態…</div>
+<div class="card-head">
+  <div id="dry-run-banner" class="banner safe">正在讀取規則與快取摘要…</div>
+  <button type="button" class="refresh-btn" id="refresh-alerts">嘗試更新</button>
+</div>
 <section class="metrics" id="rule-metrics"></section>
 <section class="card">
   <h2>規則摘要</h2>

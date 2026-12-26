@@ -102,26 +102,66 @@ class FastApiRouteTest(unittest.TestCase):
             self.assertNotIn("new WebSocket", text)
             self.assertNotIn("/_stcore/stream", text)
 
-    def test_home_json_uses_backend_bundle(self):
+    def test_bundled_snapshot_endpoints_are_real_and_instant(self):
+        with patch("app.collect_tide_bundle") as tide, patch("app.collect_quadrant_snapshot") as quad:
+            home = self.client.get("/api/home")
+            radar_theme = self.client.get("/api/radar?classification=theme")
+            radar_industry = self.client.get("/api/radar?classification=industry")
+            quad_industry = self.client.get("/api/quadrant?classification=industry")
+            quad_theme = self.client.get("/api/quadrant?classification=theme")
+            alerts = self.client.get("/api/alerts")
+        tide.assert_not_called()
+        quad.assert_not_called()
+
+        home_payload = home.json()
+        self.assertEqual(home.status_code, 200)
+        self.assertTrue(home_payload["ok"])
+        self.assertTrue(home_payload["as_of"])
+        self.assertEqual(home_payload["source"], "bundled_snapshot")
+        self.assertIn(home_payload["as_of"], home_payload["snapshot_label"])
+        self.assertGreater(len(home_payload["sectors"]), 0)
+        self.assertTrue(home_payload["official"])
+
+        self.assertEqual(radar_theme.status_code, 200)
+        self.assertGreater(len(radar_theme.json()["sectors"]), 0)
+        self.assertGreater(len(radar_theme.json()["stocks"]), 0)
+        self.assertEqual(radar_theme.json()["source"], "bundled_snapshot")
+        self.assertEqual(radar_industry.json()["classification"], "industry")
+        self.assertGreater(len(radar_industry.json()["sectors"]), 0)
+
+        self.assertEqual(quad_industry.status_code, 200)
+        self.assertGreater(len(quad_industry.json()["rows"]), 0)
+        self.assertTrue(quad_industry.json()["as_of"])
+        self.assertGreater(len(quad_theme.json()["rows"]), 0)
+
+        alerts_payload = alerts.json()
+        self.assertEqual(alerts.status_code, 200)
+        self.assertTrue(alerts_payload["dry_run"])
+        self.assertFalse(alerts_payload["send_enabled"])
+        self.assertTrue(alerts_payload["as_of"])
+        self.assertTrue(alerts_payload["digest_markdown"])
+
+    def test_home_json_uses_backend_bundle_on_refresh(self):
         with patch("app.collect_tide_bundle", return_value=_bundle()):
-            response = self.client.get("/api/home")
+            response = self.client.get("/api/home?refresh=1")
         self.assertEqual(response.status_code, 200)
         payload = response.json()
         self.assertTrue(payload["ok"])
         self.assertEqual(payload["as_of"], "2026-12-02")
+        self.assertEqual(payload["source"], "live")
         self.assertEqual(payload["top_in"]["sector"], "晶圓代工")
         self.assertGreater(payload["official"]["foreign_net"], 0)
         self.assertTrue(payload["sectors"])
 
     def test_radar_and_quadrant_json(self):
         with patch("app.collect_tide_bundle", return_value=_bundle()):
-            radar = self.client.get("/api/radar?classification=theme")
+            radar = self.client.get("/api/radar?classification=theme&refresh=1")
         self.assertEqual(radar.status_code, 200)
         self.assertEqual(radar.json()["classification"], "theme")
         self.assertEqual(len(radar.json()["sectors"]), 2)
 
         with patch("app.collect_quadrant_snapshot", return_value=_quadrant()):
-            quad = self.client.get("/api/quadrant?classification=industry")
+            quad = self.client.get("/api/quadrant?classification=industry&refresh=1")
         self.assertEqual(quad.status_code, 200)
         self.assertEqual(quad.json()["rows"][0]["quadrant"], "價量齊揚")
 
@@ -131,7 +171,7 @@ class FastApiRouteTest(unittest.TestCase):
 
     def test_alerts_page_never_enables_send(self):
         with patch("app.collect_tide_bundle", return_value=_bundle()):
-            response = self.client.get("/api/alerts")
+            response = self.client.get("/api/alerts?refresh=1")
         self.assertEqual(response.status_code, 200)
         payload = response.json()
         self.assertTrue(payload["dry_run"])
@@ -139,15 +179,33 @@ class FastApiRouteTest(unittest.TestCase):
         self.assertIn("絕不外發", payload["status"])
         self.assertNotIn("DISCORD_WEBHOOK", str(payload))
 
-    def test_timeout_returns_graceful_fallback(self):
+    def test_default_timeout_path_still_serves_snapshot(self):
         with patch("app._run_budgeted", new=AsyncMock(return_value=None)):
             home = self.client.get("/api/home")
             radar = self.client.get("/api/radar")
             alerts = self.client.get("/api/alerts")
         self.assertEqual(home.status_code, 200)
-        self.assertFalse(home.json()["ok"])
-        self.assertTrue(home.json()["degraded"])
-        self.assertEqual(radar.json()["sectors"], [])
+        self.assertTrue(home.json()["ok"])
+        self.assertGreater(len(home.json()["sectors"]), 0)
+        self.assertGreater(len(radar.json()["sectors"]), 0)
+        self.assertFalse(alerts.json()["send_enabled"])
+        self.assertTrue(alerts.json()["dry_run"])
+
+    def test_refresh_falls_back_to_bundled_snapshot(self):
+        with patch("app._run_budgeted", new=AsyncMock(return_value=None)):
+            home = self.client.get("/api/home?refresh=1")
+            radar = self.client.get("/api/radar?refresh=1")
+            quad = self.client.get("/api/quadrant?refresh=1")
+            alerts = self.client.get("/api/alerts?refresh=1")
+        for response in (home, radar, quad, alerts):
+            self.assertEqual(response.status_code, 200)
+            payload = response.json()
+            self.assertEqual(payload["source"], "bundled_snapshot")
+            self.assertTrue(payload["refresh_failed"])
+            self.assertTrue(payload["as_of"])
+        self.assertGreater(len(home.json()["sectors"]), 0)
+        self.assertGreater(len(radar.json()["sectors"]), 0)
+        self.assertGreater(len(quad.json()["rows"]), 0)
         self.assertFalse(alerts.json()["send_enabled"])
         self.assertTrue(alerts.json()["dry_run"])
 
