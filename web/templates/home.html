@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}潮汐日報｜台股潮汐雷達{% endblock %}
+{% block content %}
+<section class="hero">
+  <p class="eyebrow">潮汐日報</p>
+  <h1>盤後先看資金往哪裡走</h1>
+  <p class="lede">彙整上市／上櫃三大法人流向、板塊漲退潮與重點指標。畫面載入後再以 JSON 取數，來源慢時會顯示狀態而不是卡住。</p>
+</section>
+<div class="card-head">
+  <div id="status" class="banner">正在讀取盤後快取…</div>
+  <button type="button" class="refresh-btn" id="refresh-home">嘗試更新</button>
+</div>
+<div id="warnings"></div>
+<section class="metrics" id="official-metrics"></section>
+<section class="card" id="digest-card">
+  <h2>今日摘要</h2>
+  <p id="digest-header" class="muted">—</p>
+  <p id="digest-summary">資料載入中。</p>
+</section>
+<section class="metrics" id="focus-metrics"></section>
+<section class="card">
+  <div class="card-head">
+    <h2>板塊資金雷達</h2>
+    <a href="/radar">看完整互動圖</a>
+  </div>
+  <p class="muted">越右＝近 5 日買越多・越上＝比近 20 日平均更偏買・圈越大＝近 20 日資金規模越大。</p>
+  <div id="home-radar-chart" class="chart"></div>
+</section>
+<section class="grid-2">
+  <article class="card">
+    <h2>今日潮汐翻轉</h2>
+    <div id="flips-table"></div>
+  </article>
+  <article class="card">
+    <h2>今日重點訊號</h2>
+    <ul id="alert-list" class="plain-list"></ul>
+  </article>
+</section>
+{% endblock %}

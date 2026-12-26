@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
+from cache_paths import candidate_files, write_text
 from alerts import build_digest, digest_markdown, evaluate_alerts, load_rules
 from backtest import chips, run
 from broker_feed import SOURCE_NOTE, read_token
@@ -22,7 +22,7 @@ from digest_text import digest_headline_block
 from turnover_quadrant import SCOPE_NOTE, collect_quadrant_snapshot
 from ui import bubble_chart, coverage_banner, fmt_yi, freshness_banner, quadrant_chart, show_table, signed_metric
 
-WATCHLIST_PATH = Path(__file__).resolve().parent / ".cache" / "watchlist.json"
+WATCHLIST_NAME = "watchlist.json"
 
 SUPPLY_SOURCES = [
     ("2026-10-29", "https://www.taiwannews.com.tw/news/6467688"),
@@ -59,17 +59,18 @@ def cached_bundle(classification: str = "theme"):
 
 
 def load_watchlist():
-    if WATCHLIST_PATH.exists():
+    for path in candidate_files(WATCHLIST_NAME):
+        if not path.exists():
+            continue
         try:
-            return json.loads(WATCHLIST_PATH.read_text(encoding="utf-8"))
+            return json.loads(path.read_text(encoding="utf-8"))
         except Exception:
-            return []
+            continue
     return []
 
 
 def save_watchlist(items):
-    WATCHLIST_PATH.parent.mkdir(parents=True, exist_ok=True)
-    WATCHLIST_PATH.write_text(json.dumps(list(items), ensure_ascii=False, indent=2), encoding="utf-8")
+    write_text(WATCHLIST_NAME, json.dumps(list(items), ensure_ascii=False, indent=2))
 
 
 def _bundle_or_stop(classification="theme"):

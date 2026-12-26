@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}台股潮汐雷達{% endblock %}</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23173154'/%3E%3Cpath d='M8 38c8-10 16-10 24 0s16 10 24 0' fill='none' stroke='%235aa7ff' stroke-width='6'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</head>
+<body data-page="{{ page }}">
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">🌊</span>
+      <div>
+        <strong>台股潮汐雷達</strong>
+        <small>盤後資金流整理｜非即時交易訊號</small>
+      </div>
+    </div>
+    <nav>
+      <a href="/" class="{% if page == 'home' %}active{% endif %}">潮汐日報</a>
+      <a href="/radar" class="{% if page == 'radar' %}active{% endif %}">板塊雷達與四象限</a>
+      <a href="/alerts" class="{% if page == 'alerts' %}active{% endif %}">資金異常通知規則</a>
+    </nav>
+  </header>
+  <main class="wrap">
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="wrap footer">
+    紅＝流入／上漲，綠＝流出／下跌。金額多為估算值，不是投資建議。本站只用 HTTP 與 JSON，沒有 WebSocket。
+  </footer>
+</body>
+</html>

@@ -16,7 +16,13 @@ import pandas as pd
 import requests
 
 ENDPOINT = 'https://api.finmindtrade.com/api/v4/taiwan_stock_trading_daily_report'
-DEFAULT_CACHE = Path(__file__).resolve().parent / '.cache' / 'broker_reports.sqlite'
+
+
+def _default_cache():
+    from cache_paths import cache_file
+    return cache_file('broker_reports.sqlite')
+
+
 MAX_STOCKS = 5
 MAX_DAYS = 60
 PAUSE_SECONDS = 0.4
@@ -126,8 +132,14 @@ def rejection_message(body):
 
 
 def _connect(path):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(path)
+    path = Path(path)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        db = sqlite3.connect(path)
+    except OSError:
+        path = Path("/tmp") / "taiwan-stock-radar-cache" / path.name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        db = sqlite3.connect(path)
     db.execute(
         '''CREATE TABLE IF NOT EXISTS reports (
             stock TEXT, date TEXT, broker_id TEXT, broker TEXT,
