@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import os
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -105,16 +106,31 @@ def _field_index(fields, name):
 
 def timeout_for(url: str, override: float | None = None) -> float:
     if override is not None:
-        return float(override)
-    for host, seconds in TIMEOUT_BY_HOST.items():
-        if host in str(url):
-            return float(seconds)
-    return float(TIMEOUT)
+        wait = float(override)
+    else:
+        wait = float(TIMEOUT)
+        for host, seconds in TIMEOUT_BY_HOST.items():
+            if host in str(url):
+                wait = float(seconds)
+                break
+    cap = os.environ.get("RADAR_HTTP_TIMEOUT")
+    if cap and override is None:
+        try:
+            wait = min(wait, float(cap))
+        except ValueError:
+            pass
+    return wait
 
 
 def _get_json(url, params=None, retries=0, timeout=None):
     last_exc = None
     wait = timeout_for(url, timeout)
+    retry_cap = os.environ.get("RADAR_HTTP_RETRIES")
+    if retry_cap is not None and timeout is None:
+        try:
+            retries = min(int(retries), max(int(retry_cap), 0))
+        except ValueError:
+            pass
     headers = dict(HEADERS)
     if "tpex.org.tw" in str(url):
         headers["Referer"] = "https://www.tpex.org.tw/"

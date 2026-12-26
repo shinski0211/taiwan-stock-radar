@@ -10,24 +10,29 @@
 """
 from __future__ import annotations
 
-import pickle
 import re
 import time
 from datetime import date, timedelta
-from pathlib import Path
 
 import pandas as pd
 
+from cache_paths import cache_file, read_pickle, write_pickle
 from money_flow import expected_session_date, taipei_now
 from sector_flow import _get_json, _num, fetch_industry_mapping, is_ordinary_stock
 from themes import theme_label
 
 TWSE_MI_INDEX = "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX"
 TPEX_QUOTES = "https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes"
-CACHE_PATH = Path(__file__).resolve().parent / ".cache" / "turnover_quadrant.pkl"
-QUOTE_CACHE_PATH = Path(__file__).resolve().parent / ".cache" / "turnover_quotes.pkl"
-MAPPING_CACHE_PATH = Path(__file__).resolve().parent / ".cache" / "industry_mapping.pkl"
-TIDE_CACHE_PATH = Path(__file__).resolve().parent / ".cache" / "tide_bundle.pkl"
+CACHE_NAME = "turnover_quadrant.pkl"
+QUOTE_CACHE_NAME = "turnover_quotes.pkl"
+MAPPING_CACHE_NAME = "industry_mapping.pkl"
+TIDE_CACHE_NAME = "tide_bundle.pkl"
+
+
+def _cache_path():
+    return cache_file(CACHE_NAME)
+
+
 CACHE_TTL_SECONDS = 30 * 60
 QUOTE_CACHE_TTL_SECONDS = 6 * 60 * 60
 MAPPING_CACHE_TTL_SECONDS = 12 * 60 * 60
@@ -252,22 +257,16 @@ def _parse_tpex_quotes(payload: dict, day: date) -> tuple[pd.DataFrame, list]:
     return frame, warnings
 
 
-def _load_pickle(path: Path):
-    if not path.exists():
-        return None
-    try:
-        return pickle.loads(path.read_bytes())
-    except Exception:
-        return None
+def _load_pickle(name: str):
+    return read_pickle(name)
 
 
-def _save_pickle(path: Path, payload):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(pickle.dumps(payload))
+def _save_pickle(name: str, payload):
+    write_pickle(name, payload)
 
 
 def _cached_quotes(market: str, day: date):
-    payload = _load_pickle(QUOTE_CACHE_PATH) or {}
+    payload = _load_pickle(QUOTE_CACHE_NAME) or {}
     item = (payload.get(market) or {}).get(day.isoformat())
     if not item:
         return None
@@ -282,14 +281,14 @@ def _cached_quotes(market: str, day: date):
 def _store_quotes(market: str, day: date, frame, indices=None, warnings=None):
     if frame is None or frame.empty:
         return
-    payload = _load_pickle(QUOTE_CACHE_PATH) or {}
+    payload = _load_pickle(QUOTE_CACHE_NAME) or {}
     payload.setdefault(market, {})[day.isoformat()] = {
         "saved_at": time.time(),
         "frame": frame,
         "indices": indices or {},
         "warnings": warnings or [],
     }
-    _save_pickle(QUOTE_CACHE_PATH, payload)
+    _save_pickle(QUOTE_CACHE_NAME, payload)
 
 
 def fetch_twse_quotes(day: date) -> tuple[pd.DataFrame, dict, list]:
@@ -329,19 +328,19 @@ def fetch_tpex_quotes(day: date) -> tuple[pd.DataFrame, list]:
 
 
 def load_industry_mapping():
-    cached = _load_pickle(MAPPING_CACHE_PATH)
+    cached = _load_pickle(MAPPING_CACHE_NAME)
     if cached and time.time() - cached.get("saved_at", 0) <= MAPPING_CACHE_TTL_SECONDS:
         mapping = cached.get("mapping")
         if mapping is not None and not mapping.empty:
             return mapping, cached.get("warnings") or []
-    tide = _load_pickle(TIDE_CACHE_PATH) or {}
+    tide = _load_pickle(TIDE_CACHE_NAME) or {}
     mapping = ((tide.get("bundle") or {}).get("mapping"))
     if mapping is not None and not mapping.empty and {"上市", "上櫃"}.issubset(set(mapping["market"])):
-        _save_pickle(MAPPING_CACHE_PATH, {"saved_at": time.time(), "mapping": mapping, "warnings": []})
+        _save_pickle(MAPPING_CACHE_NAME, {"saved_at": time.time(), "mapping": mapping, "warnings": []})
         return mapping, []
     mapping, warnings = fetch_industry_mapping()
     if mapping is not None and not mapping.empty:
-        _save_pickle(MAPPING_CACHE_PATH, {"saved_at": time.time(), "mapping": mapping, "warnings": warnings})
+        _save_pickle(MAPPING_CACHE_NAME, {"saved_at": time.time(), "mapping": mapping, "warnings": warnings})
     return mapping, warnings
 
 
@@ -463,11 +462,8 @@ def build_quadrant_frame(
 
 
 def _read_cache(classification: str):
-    if not CACHE_PATH.exists():
-        return None
-    try:
-        payload = pickle.loads(CACHE_PATH.read_bytes())
-    except Exception:
+    payload = read_pickle(CACHE_NAME)
+    if not payload:
         return None
     if time.time() - payload.get("saved_at", 0) > CACHE_TTL_SECONDS:
         return None
@@ -484,9 +480,9 @@ def _write_cache(snapshot: dict, classification: str):
     if snapshot.get("degraded"):
         return
     snapshots = {}
-    if CACHE_PATH.exists():
+    payload = read_pickle(CACHE_NAME)
+    if payload:
         try:
-            payload = pickle.loads(CACHE_PATH.read_bytes())
             if time.time() - payload.get("saved_at", 0) <= CACHE_TTL_SECONDS:
                 snapshots = dict(payload.get("snapshots") or {})
                 old = payload.get("snapshot")
@@ -495,11 +491,10 @@ def _write_cache(snapshot: dict, classification: str):
         except Exception:
             snapshots = {}
     snapshots[classification] = snapshot
-    CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    CACHE_PATH.write_bytes(pickle.dumps({
+    write_pickle(CACHE_NAME, {
         "saved_at": time.time(),
         "snapshots": snapshots,
-    }))
+    })
 
 
 def collect_quadrant_snapshot(

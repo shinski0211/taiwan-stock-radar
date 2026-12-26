@@ -25,7 +25,13 @@ from notifier import DISCLAIMER, send_alert, taipei_stamp
 LOGGER = logging.getLogger("intraday_watch")
 ROOT = Path(__file__).resolve().parent
 DEFAULT_RULES = ROOT / "config" / "alert_rules.toml"
-DEFAULT_STATE = ROOT / ".cache" / "intraday_state.json"
+
+
+def _default_state() -> Path:
+    from cache_paths import cache_file
+    return cache_file("intraday_state.json")
+
+
 TAIPEI = ZoneInfo("Asia/Taipei")
 HEADERS = {"User-Agent": "Mozilla/5.0 (taiwan-stock-radar local preview)"}
 QUOTE_URL = "https://mis.twse.com.tw/stock/api/getStockInfo.jsp"
@@ -206,7 +212,7 @@ def fetch_public_quotes(watchlist: list, getter: Callable | None = None) -> list
 
 
 def state_path_from(cli_value: str | None = None) -> Path:
-    raw = cli_value or os.environ.get("INTRADAY_STATE_PATH") or str(DEFAULT_STATE)
+    raw = cli_value or os.environ.get("INTRADAY_STATE_PATH") or str(_default_state())
     return Path(raw)
 
 
@@ -224,9 +230,15 @@ def load_state(path: Path) -> dict:
 
 
 def save_state(path: Path, state: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
     safe = {"alerts": dict(state.get("alerts") or {})}
-    path.write_text(json.dumps(safe, ensure_ascii=False, indent=2), encoding="utf-8")
+    text = json.dumps(safe, ensure_ascii=False, indent=2)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    except OSError:
+        fallback = Path("/tmp") / "taiwan-stock-radar-cache" / path.name
+        fallback.parent.mkdir(parents=True, exist_ok=True)
+        fallback.write_text(text, encoding="utf-8")
 
 
 def state_key(taipei_date: str, code: str, rule: str) -> str:

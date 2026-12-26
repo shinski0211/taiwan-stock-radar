@@ -5,15 +5,15 @@
 """
 from __future__ import annotations
 
-import pickle
+import os
 import time
 from datetime import date, datetime, timedelta
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 import requests
 
+from cache_paths import cache_file, read_pickle, write_pickle
 from sector_flow import (
     collect_raw_bundle,
     coverage_warnings,
@@ -92,6 +92,12 @@ def _get_json(url, params=None, referer=None):
     if referer:
         headers["Referer"] = referer
     timeout = 45 if "tpex.org.tw" in url else 30
+    cap = os.environ.get("RADAR_HTTP_TIMEOUT")
+    if cap:
+        try:
+            timeout = min(timeout, float(cap))
+        except ValueError:
+            pass
     response = requests.get(url, params=params, headers=headers, timeout=timeout)
     response.raise_for_status()
     return response.json()
@@ -468,22 +474,28 @@ def theme_uniqueness_ok() -> bool:
     return not validate_themes()
 
 
-CACHE_PATH = Path(__file__).resolve().parent / ".cache" / "tide_bundle.pkl"
+CACHE_NAME = "tide_bundle.pkl"
 CACHE_TTL_SECONDS = 1800
 
 
+def _cache_path():
+    return cache_file(CACHE_NAME)
+
+
+def _bundle_cache_key(classification: str, target_days: int) -> str:
+    return f"{classification}:{int(target_days)}"
+
+
 def _read_bundle_cache(classification: str, target_days: int):
-    if not CACHE_PATH.exists():
-        return None
-    try:
-        payload = pickle.loads(CACHE_PATH.read_bytes())
-    except Exception:
-        return None
-    if payload.get("classification") != classification or payload.get("target_days") != target_days:
+    payload = read_pickle(CACHE_NAME)
+    if not payload:
         return None
     if time.time() - payload.get("saved_at", 0) > CACHE_TTL_SECONDS:
         return None
-    bundle = payload.get("bundle")
+    bundles = payload.get("bundles") or {}
+    bundle = bundles.get(_bundle_cache_key(classification, target_days))
+    if bundle is None and payload.get("classification") == classification and payload.get("target_days") == target_days:
+        bundle = payload.get("bundle")
     if not bundle or bundle.get("degraded"):
         return None
     return bundle
@@ -492,13 +504,21 @@ def _read_bundle_cache(classification: str, target_days: int):
 def _write_bundle_cache(bundle: dict, classification: str, target_days: int):
     if bundle.get("degraded"):
         return
-    CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    CACHE_PATH.write_bytes(pickle.dumps({
+    bundles = {}
+    payload = read_pickle(CACHE_NAME) or {}
+    if time.time() - payload.get("saved_at", 0) <= CACHE_TTL_SECONDS:
+        bundles = dict(payload.get("bundles") or {})
+        old = payload.get("bundle")
+        if old and payload.get("classification") and payload.get("target_days"):
+            bundles.setdefault(_bundle_cache_key(payload["classification"], payload["target_days"]), old)
+    bundles[_bundle_cache_key(classification, target_days)] = bundle
+    write_pickle(CACHE_NAME, {
         "saved_at": time.time(),
         "classification": classification,
         "target_days": target_days,
         "bundle": bundle,
-    }))
+        "bundles": bundles,
+    })
 
 
 def collect_tide_bundle(target_days: int = 25, classification: str = "theme", today: date | None = None) -> dict:

@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}資金異常通知規則｜台股潮汐雷達{% endblock %}
+{% block content %}
+<section class="hero">
+  <p class="eyebrow">資金異常通知規則</p>
+  <h1>只預覽規則，不對外發送</h1>
+  <p class="lede">這一頁讀取 `config/alert_rules.toml` 與當日摘要。無論環境如何，網頁都不會呼叫 Discord Webhook。</p>
+</section>
+<div id="dry-run-banner" class="banner safe">正在確認 dry-run 狀態…</div>
+<section class="metrics" id="rule-metrics"></section>
+<section class="card">
+  <h2>規則摘要</h2>
+  <div id="rules-table"></div>
+</section>
+<section class="card">
+  <h2>今日觸發預覽</h2>
+  <ul id="alert-list" class="plain-list"></ul>
+</section>
+<section class="card">
+  <h2>摘要文字</h2>
+  <pre id="digest-md" class="digest"></pre>
+</section>
+{% endblock %}

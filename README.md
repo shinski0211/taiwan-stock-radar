@@ -6,9 +6,17 @@
 
 ## 執行
 
+Grok Build 以 FastAPI 提供網頁（純 HTTP，不含 WebSocket）：
+
 ```bash
 pip install -r requirements.txt
-streamlit run app.py
+uvicorn app:app --port 8502
+```
+
+本機若要沿用原本的 Streamlit 畫面：
+
+```bash
+streamlit run streamlit_app.py
 ```
 
 每日摘要（只輸出檔案，不對外發送）：
