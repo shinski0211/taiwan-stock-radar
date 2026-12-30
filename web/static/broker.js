@@ -118,6 +118,8 @@ function renderBrokerPage(data) {
         "<p>分點數：" + escapeHtml(inventory.branch_count) + "。資料只存在這個瀏覽器，伺服器不長期保存。</p>";
     }
   }
+  const filters = document.querySelector(".broker-filters");
+  if (filters) filters.hidden = !(inventory.stocks || []).length;
   fillSelect("stock-select", inventory.stocks, data.stock);
   const dates = (inventory.dates || []).filter((day) => {
     if (!data.stock) return true;
@@ -131,8 +133,8 @@ function renderBrokerPage(data) {
     { key: "buy_qty", label: "買進（張）", format: fmtLots },
     { key: "sell_qty", label: "賣出（張）", format: fmtLots },
     { key: "net_qty", label: "買賣超（張）", format: signedLots },
-    { key: "buy_price", label: "買進均價", format: (value) => fmtNum(value, 2) },
-    { key: "sell_price", label: "賣出均價", format: (value) => fmtNum(value, 2) },
+    { key: "buy_price", label: "買進均價", format: (value, row) => Number(row.buy_qty) ? fmtNum(value, 2) : "—" },
+    { key: "sell_price", label: "賣出均價", format: (value, row) => Number(row.sell_qty) ? fmtNum(value, 2) : "—" },
   ];
   renderTable("buy-rank", rankCols, (data.ranking && data.ranking.buy) || [], "net_qty");
   renderTable("sell-rank", rankCols, (data.ranking && data.ranking.sell) || [], "net_qty");

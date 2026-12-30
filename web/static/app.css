@@ -120,6 +120,7 @@ th { color: var(--muted); font-weight: 500; }
   padding: 8px 10px;
 }
 .card h3 { margin: 0 0 8px; font-size: 1rem; }
+.broker-filters[hidden] { display: none; }
 
 @media (max-width: 860px) {
   .topbar, .metrics, .grid-2 { display: block; }
