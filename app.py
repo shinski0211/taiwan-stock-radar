@@ -6,6 +6,7 @@ Grok Build / Vercel Serverless 需要頂層 ASGI `app`。
 from __future__ import annotations
 
 import asyncio
+import json
 import math
 import os
 from contextlib import contextmanager
@@ -13,12 +14,26 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from alerts import build_digest, digest_markdown, evaluate_alerts, load_rules
+from broker_import import (
+    DOWNLOAD_STEPS,
+    SOURCE_NOTE,
+    STORAGE_NOTE,
+    BrokerImportError,
+    analyze,
+    frame_from_records,
+    frame_records,
+    inventory,
+    latest_session_date,
+    merge_frames,
+    parse_uploads,
+    to_csv_bytes,
+)
 from cache_paths import cache_dir
 from digest_text import digest_headline_block
 from money_flow import collect_tide_bundle
@@ -470,3 +485,101 @@ def page_radar(request: Request):
 @app.get("/alerts", response_class=HTMLResponse)
 def page_alerts(request: Request):
     return _page(request, "alerts.html", "alerts")
+
+
+@app.get("/brokers", response_class=HTMLResponse)
+def page_brokers(request: Request):
+    return templates.TemplateResponse(
+        request,
+        "brokers.html",
+        {
+            "page": "brokers",
+            "title": "台股潮汐雷達",
+            "source_note": SOURCE_NOTE,
+            "storage_note": STORAGE_NOTE,
+            "download_steps": DOWNLOAD_STEPS,
+            "default_date": latest_session_date(),
+        },
+    )
+
+
+@app.get("/api/brokers/meta")
+def api_brokers_meta():
+    return {
+        "ok": True,
+        "automatic_source": False,
+        "source_note": SOURCE_NOTE,
+        "storage_note": STORAGE_NOTE,
+        "download_steps": DOWNLOAD_STEPS,
+        "default_date": latest_session_date(),
+        "schema": ["date", "stock", "broker", "buy_qty", "sell_qty", "buy_price", "sell_price"],
+    }
+
+
+@app.post("/api/brokers/import")
+async def api_brokers_import(
+    files: list[UploadFile] = File(...),
+    fallback_date: str = Form(""),
+    existing_rows: str = Form(""),
+):
+    payload_files = []
+    for item in files:
+        raw = await item.read()
+        payload_files.append((item.filename or "upload.csv", raw))
+    try:
+        parsed = parse_uploads(payload_files, fallback_date=fallback_date or None)
+    except BrokerImportError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    frame = parsed["frame"]
+    if existing_rows.strip():
+        try:
+            previous = frame_from_records(json.loads(existing_rows))
+            frame = merge_frames([previous, frame])
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="先前保存的分點資料無法合併。") from exc
+    result = analyze(frame)
+    result["files"] = parsed["files"]
+    result["errors"] = parsed["errors"]
+    result["rows"] = frame_records(frame)
+    result["inventory"] = inventory(frame)
+    return result
+
+
+@app.post("/api/brokers/analyze")
+async def api_brokers_analyze(request: Request):
+    try:
+        body = await request.json()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="請提供 JSON。") from exc
+    frame = frame_from_records(body.get("rows") or [])
+    if frame.empty:
+        raise HTTPException(status_code=400, detail="尚未載入分點資料。")
+    fee = float(body.get("fee") or 0.001425)
+    tax = float(body.get("tax") or 0.003)
+    result = analyze(
+        frame,
+        stock=(body.get("stock") or None),
+        date=(body.get("date") or None),
+        broker=(body.get("broker") or None),
+        fee=fee,
+        tax=tax,
+    )
+    result["rows"] = frame_records(frame)
+    return result
+
+
+@app.post("/api/brokers/export")
+async def api_brokers_export(request: Request):
+    try:
+        body = await request.json()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="請提供 JSON。") from exc
+    frame = frame_from_records(body.get("rows") or [])
+    if frame.empty:
+        raise HTTPException(status_code=400, detail="尚未載入分點資料。")
+    data = to_csv_bytes(frame)
+    return Response(
+        content=data,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=broker_branches.csv"},
+    )

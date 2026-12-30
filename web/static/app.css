@@ -110,6 +110,16 @@ th { color: var(--muted); font-weight: 500; }
 }
 .footer { color: var(--muted); font-size: .9rem; }
 .warn-item { color: #f0d48a; margin: 4px 0; }
+.broker-form, .broker-filters, .broker-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.broker-form label, .broker-filters label { display: flex; flex-direction: column; gap: 6px; color: var(--muted); font-size: .92rem; }
+.broker-form input, .broker-filters select, .broker-form input[type="file"] {
+  background: #0f1929;
+  color: var(--text);
+  border: 1px solid #2c425f;
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+.card h3 { margin: 0 0 8px; font-size: 1rem; }
 
 @media (max-width: 860px) {
   .topbar, .metrics, .grid-2 { display: block; }

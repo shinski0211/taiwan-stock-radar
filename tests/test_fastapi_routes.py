@@ -92,7 +92,7 @@ class FastApiRouteTest(unittest.TestCase):
         self.assertIn(response.status_code, (200, 204))
 
     def test_html_pages_render_without_streamlit_socket(self):
-        for path in ("/", "/radar", "/alerts"):
+        for path in ("/", "/radar", "/alerts", "/brokers"):
             response = self.client.get(path)
             self.assertEqual(response.status_code, 200, path)
             text = response.text
@@ -101,6 +101,10 @@ class FastApiRouteTest(unittest.TestCase):
             self.assertNotIn("_stcore", text)
             self.assertNotIn("new WebSocket", text)
             self.assertNotIn("/_stcore/stream", text)
+        brokers = self.client.get("/brokers")
+        self.assertIn("券商分點", brokers.text)
+        self.assertIn("bsr.twse.com.tw", brokers.text)
+        self.assertIn("IndexedDB", brokers.text)
 
     def test_bundled_snapshot_endpoints_are_real_and_instant(self):
         with patch("app.collect_tide_bundle") as tide, patch("app.collect_quadrant_snapshot") as quad:
@@ -208,6 +212,57 @@ class FastApiRouteTest(unittest.TestCase):
         self.assertGreater(len(quad.json()["rows"]), 0)
         self.assertFalse(alerts.json()["send_enabled"])
         self.assertTrue(alerts.json()["dry_run"])
+
+
+class BrokerPageApiTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.client = TestClient(app)
+
+    def test_meta_says_no_automatic_source(self):
+        response = self.client.get("/api/brokers/meta")
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertFalse(payload["automatic_source"])
+        self.assertIn("驗證碼", payload["source_note"])
+
+    def test_import_official_like_csv_and_analyze(self):
+        raw = (
+            "資料日期,2026-12-29\n"
+            "證券代號,證券商代號,證券商名稱,成交價格,買進股數,賣出股數\n"
+            "2330,9202,測試凱基,100,2000,0\n"
+            "2330,9202,測試凱基,101,1000,500\n"
+            "2330,9801,測試元大,99.5,0,1500\n"
+        ).encode("utf-8")
+        imported = self.client.post(
+            "/api/brokers/import",
+            files=[("files", ("2330.csv", raw, "text/csv"))],
+            data={"fallback_date": "2026-12-29"},
+        )
+        self.assertEqual(imported.status_code, 200, imported.text)
+        payload = imported.json()
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["inventory"]["stocks"], ["2330"])
+        self.assertEqual(payload["inventory"]["branch_count"], 2)
+        self.assertTrue(payload["ranking"]["buy"])
+        self.assertGreater(payload["ranking"]["buy"][0]["net_qty"], 0)
+        analyzed = self.client.post(
+            "/api/brokers/analyze",
+            json={"rows": payload["rows"], "stock": "2330", "date": "2026-12-29"},
+        )
+        self.assertEqual(analyzed.status_code, 200)
+        self.assertTrue(analyzed.json()["estimate"])
+        exported = self.client.post("/api/brokers/export", json={"rows": payload["rows"]})
+        self.assertEqual(exported.status_code, 200)
+        self.assertIn("buy_qty", exported.text)
+
+    def test_import_rejects_html(self):
+        response = self.client.post(
+            "/api/brokers/import",
+            files=[("files", ("2330.csv", b"<html>captcha</html>", "text/csv"))],
+            data={"fallback_date": "2026-12-29"},
+        )
+        self.assertEqual(response.status_code, 400)
 
 
 class CachePathFallbackTest(unittest.TestCase):

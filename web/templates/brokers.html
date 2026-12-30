@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}券商分點｜台股潮汐雷達{% endblock %}
+{% block content %}
+<section class="hero">
+  <p class="eyebrow">券商分點</p>
+  <h1>用官方日報自行更新分點進出</h1>
+  <p class="lede">{{ source_note }}</p>
+</section>
+<div id="broker-status" class="banner">尚未載入分點資料。請先依下方步驟下載官方 CSV。</div>
+<section class="card">
+  <h2>如何取得免費資料</h2>
+  <ol class="plain-list">
+    {% for step in download_steps %}
+    <li>{{ step }}</li>
+    {% endfor %}
+  </ol>
+  <p class="muted">{{ storage_note }}</p>
+</section>
+<section class="card">
+  <h2>上傳官方原始檔</h2>
+  <form id="broker-form" class="broker-form">
+    <label>官方頁面上的資料日期
+      <input type="date" id="fallback-date" name="fallback_date" value="{{ default_date }}">
+    </label>
+    <label>TWSE／TPEx CSV 或 ZIP（可多選）
+      <input type="file" id="broker-files" name="files" accept=".csv,.txt,.zip" multiple>
+    </label>
+    <div class="broker-actions">
+      <button type="submit" class="refresh-btn">匯入並計算</button>
+      <button type="button" class="refresh-btn" id="export-csv">下載轉換後 CSV</button>
+      <button type="button" class="refresh-btn" id="clear-local">清除本機資料</button>
+    </div>
+  </form>
+</section>
+<section class="metrics" id="broker-metrics"></section>
+<section class="card">
+  <h2>已載入資料</h2>
+  <div id="broker-inventory" class="muted">尚無資料。</div>
+</section>
+<section class="card">
+  <div class="card-head">
+    <h2>分點買賣超</h2>
+    <div class="broker-filters">
+      <label>股票 <select id="stock-select"></select></label>
+      <label>日期 <select id="date-select"></select></label>
+      <label>分點 <select id="broker-select"></select></label>
+    </div>
+  </div>
+  <div class="grid-2">
+    <div>
+      <h3 class="up">買超前段</h3>
+      <div id="buy-rank" class="table-wrap"></div>
+    </div>
+    <div>
+      <h3 class="down">賣超前段</h3>
+      <div id="sell-rank" class="table-wrap"></div>
+    </div>
+  </div>
+</section>
+<section class="card">
+  <h2>分點成本推估</h2>
+  <p class="muted">沿用既有估算：可觀察期間加權成本。未知期初庫存、跨分點與當日成交順序都可能造成誤差。紅＝買超／增加，綠＝賣超／減少。</p>
+  <div id="branch-estimate" class="table-wrap"></div>
+</section>
+<script src="/static/broker.js" defer></script>
+{% endblock %}
