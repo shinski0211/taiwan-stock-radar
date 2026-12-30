@@ -9,7 +9,17 @@ import streamlit as st
 from cache_paths import candidate_files, write_text
 from alerts import build_digest, digest_markdown, evaluate_alerts, load_rules
 from backtest import chips, run
-from broker_feed import SOURCE_NOTE, read_token
+from broker_import import (
+    DOWNLOAD_STEPS,
+    SOURCE_NOTE as BROKER_SOURCE_NOTE,
+    STORAGE_NOTE,
+    BrokerImportError,
+    analyze,
+    latest_session_date,
+    merge_frames,
+    parse_uploads,
+    to_csv_bytes,
+)
 from broker_profile import profile_signals, profiles
 from combined import confluence, vcp_events
 from data_access import institutional, load_quote_board, stock_choices, tdcc
@@ -531,18 +541,81 @@ def render_vcp():
 
 def render_broker():
     st.header("券商分點")
-    st.warning(SOURCE_NOTE)
-    if not read_token():
-        st.caption("未設定 FINMIND_TOKEN，因此不提供自動分點下載。你仍可上傳自己合法持有的 CSV。")
-    frame = _csv("分點歷史資料", "broker_csv")
-    broker = st.text_input("分點名稱", "凱基-城中")
+    st.info(BROKER_SOURCE_NOTE)
+    with st.expander("如何取得官方日報", expanded=True):
+        for step in DOWNLOAD_STEPS:
+            st.write("• " + step)
+        st.caption(STORAGE_NOTE + " Streamlit 本機執行時，資料留在這個工作階段；請下載轉換後 CSV 以便下次還原。")
+    fallback = st.date_input("官方頁面上的資料日期（檔內沒有日期時使用）", value=pd.to_datetime(latest_session_date()).date())
+    uploaded = st.file_uploader("上傳 TWSE／TPEx 原始 CSV 或 ZIP（可多選）", type=["csv", "txt", "zip"], accept_multiple_files=True, key="broker_official")
+    converted = st.file_uploader("或上傳先前下載的轉換後 CSV", type="csv", key="broker_converted")
+    if st.button("匯入並累積"):
+        files = []
+        for item in uploaded or []:
+            files.append((item.name, item.getvalue()))
+        if converted is not None:
+            files.append((converted.name, converted.getvalue()))
+        try:
+            parsed = parse_uploads(files, fallback_date=str(fallback))
+            previous = st.session_state.get("broker_frame")
+            frame = merge_frames([previous, parsed["frame"]]) if previous is not None else parsed["frame"]
+            st.session_state["broker_frame"] = frame
+            if parsed["errors"]:
+                st.warning("部分檔案未匯入：" + "；".join(parsed["errors"]))
+        except BrokerImportError as error:
+            st.error(str(error))
+    frame = st.session_state.get("broker_frame")
+    if frame is None or getattr(frame, "empty", True):
+        st.caption("尚未載入分點資料。")
+        return
+    payload = analyze(frame)
+    inv = payload["inventory"]
+    cols = st.columns(4)
+    cols[0].metric("股票", inv["stock_count"])
+    cols[1].metric("交易日", inv["date_count"])
+    cols[2].metric("分點", inv["branch_count"])
+    cols[3].metric("彙總列", inv["row_count"])
+    st.caption("股票：" + "、".join(inv["stocks"]) + "｜日期：" + "、".join(inv["dates"]))
+    stock = st.selectbox("股票", inv["stocks"])
+    dates = sorted(frame.loc[frame.stock.astype(str) == str(stock), "date"].astype(str).str.slice(0, 10).unique())
+    day = st.selectbox("日期", dates, index=len(dates) - 1)
+    brokers = sorted(frame.loc[frame.stock.astype(str) == str(stock), "broker"].astype(str).unique())
+    broker = st.selectbox("分點", brokers)
     fee = st.number_input("估算單邊手續費率 %", 0.0, 1.0, 0.1425, format="%.4f")
     tax = st.number_input("賣出稅率 %", 0.0, 1.0, 0.3)
-    if frame is not None:
-        try:
-            st.dataframe(branch(frame, broker, fee / 100, tax / 100), hide_index=True)
-        except Exception as error:
-            st.error(str(error))
+    result = analyze(frame, stock=stock, date=day, broker=broker, fee=fee / 100, tax=tax / 100)
+    buy = pd.DataFrame(result["ranking"]["buy"])
+    sell = pd.DataFrame(result["ranking"]["sell"])
+    left, right = st.columns(2)
+    with left:
+        st.subheader("買超前段")
+        if buy.empty:
+            st.caption("沒有買超分點")
+        else:
+            show = buy[["broker", "buy_qty", "sell_qty", "net_qty", "buy_price"]].copy()
+            show["買進（張）"] = show["buy_qty"] / 1000
+            show["賣出（張）"] = show["sell_qty"] / 1000
+            show["買賣超（張）"] = show["net_qty"] / 1000
+            st.dataframe(show[["broker", "買進（張）", "賣出（張）", "買賣超（張）", "buy_price"]].rename(columns={"broker": "分點", "buy_price": "買進均價"}), hide_index=True)
+    with right:
+        st.subheader("賣超前段")
+        if sell.empty:
+            st.caption("沒有賣超分點")
+        else:
+            show = sell[["broker", "buy_qty", "sell_qty", "net_qty", "sell_price"]].copy()
+            show["買進（張）"] = show["buy_qty"] / 1000
+            show["賣出（張）"] = show["sell_qty"] / 1000
+            show["買賣超（張）"] = show["net_qty"] / 1000
+            st.dataframe(show[["broker", "買進（張）", "賣出（張）", "買賣超（張）", "sell_price"]].rename(columns={"broker": "分點", "sell_price": "賣出均價"}), hide_index=True)
+    st.subheader("分點成本推估")
+    try:
+        st.dataframe(branch(frame, broker, fee / 100, tax / 100), hide_index=True)
+    except Exception as error:
+        st.error(str(error))
+    st.download_button("下載轉換後 CSV", to_csv_bytes(frame), "broker_branches.csv", "text/csv")
+    if st.button("清除這個工作階段的分點資料"):
+        st.session_state.pop("broker_frame", None)
+        st.rerun()
     st.caption("以可觀察期間加權成本推估；未知期初庫存、跨分點、當日成交順序都可能造成誤差。")
 
 
